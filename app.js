@@ -1,0 +1,1418 @@
+(function () {
+  'use strict';
+
+  const Sound = window.BrosSound;
+  const root = document.getElementById('app');
+
+  const VIBES = [
+    { mark: ':)', label: 'Chill' },
+    { mark: 'B)', label: 'Cool' },
+    { mark: ';)', label: 'Sneaky' },
+    { mark: ':O', label: 'Shook' },
+  ];
+  const TURN_CHOICES = [30, 45, 60, 90];
+  const GAMES = {
+    imposter: { name: 'Imposter', color: 'var(--tomato)', icon: 'mask' },
+    charades: { name: 'Charades', color: 'var(--mint)', icon: 'clock' },
+    hearts: { name: '3 of Hearts', color: 'var(--pink)', icon: 'heart' },
+    whoami: { name: 'Guess Who', color: 'var(--grape)', icon: 'who' },
+  };
+  const GAME_ORDER = ['imposter', 'charades', 'hearts', 'whoami'];
+  const SUIT = { H: '\u2665\uFE0E', D: '\u2666\uFE0E', C: '\u2663\uFE0E', S: '\u2660\uFE0E' };
+
+  // ---------- local state ----------
+
+  const ui = {
+    screen: 'home', // home | name (only before joining a room)
+    mode: 'join', // join | create
+    code: '',
+    name: '',
+    vibe: 0,
+    word: '',
+    person: '',
+    personImage: null,
+    busy: false,
+    sending: false,
+    toast: null,
+    peeking: false,
+    teamsOpen: false,
+    sel: null,
+    kickId: null,
+    confirm: null,
+    revealUntil: 0,
+    flash: null,
+  };
+
+  let session = loadSession();
+  let state = null;
+  let offset = 0;
+  let stream = null;
+  let online = true;
+  let failures = 0;
+  let lastSecond = null;
+
+  function loadSession() {
+    try { return JSON.parse(localStorage.getItem('bros.session') || 'null'); } catch (e) { return null; }
+  }
+  function saveSession(next) {
+    session = next;
+    try {
+      if (next) localStorage.setItem('bros.session', JSON.stringify(next));
+      else localStorage.removeItem('bros.session');
+    } catch (e) { /* storage blocked: the session lasts until reload */ }
+  }
+
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const now = () => Date.now() + offset;
+  const secondsLeft = (endsAt) => Math.max(0, Math.ceil((endsAt - now()) / 1000));
+  const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+  const imgUrl = (id) => '/api/rooms/' + session.code + '/images/' + encodeURIComponent(id) + '?token=' + encodeURIComponent(session.token);
+
+  // ---------- server ----------
+
+  async function api(method, path, body) {
+    const res = await fetch(path, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : {},
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    let data = {};
+    try { data = await res.json(); } catch (e) { /* empty */ }
+    if (!res.ok) {
+      const err = new Error(data.error || 'Something went wrong. Try again.');
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  }
+
+  async function send(type, extra) {
+    if (!session) return false;
+    try {
+      await api('POST', '/api/rooms/' + session.code + '/actions', Object.assign({ token: session.token, type }, extra || {}));
+      return true;
+    } catch (e) {
+      if (e.status === 401) dropSession(e.message);
+      else toast(e.message);
+      return false;
+    }
+  }
+
+  function connect() {
+    if (!session) return;
+    if (stream) stream.close();
+    const url = '/api/rooms/' + session.code + '/events?token=' + encodeURIComponent(session.token);
+    stream = new EventSource(url);
+    stream.addEventListener('state', (ev) => {
+      const next = JSON.parse(ev.data);
+      online = true;
+      failures = 0;
+      offset = next.serverNow - Date.now();
+      const prev = state;
+      state = next;
+      react(prev, next);
+      render();
+    });
+    stream.addEventListener('gone', () => dropSession('You left the room'));
+    stream.onerror = async () => {
+      online = false;
+      render();
+      if (!stream || stream.readyState !== EventSource.CLOSED) return; // the browser retries on its own
+      failures += 1;
+      try {
+        const info = await api('GET', '/api/rooms/' + session.code);
+        if (!info.exists) return dropSession('That room has closed');
+      } catch (e) { /* offline: keep trying */ }
+      if (failures > 4) return dropSession('Lost your seat. Join again with the code.');
+      setTimeout(connect, 1500 * failures);
+    };
+  }
+
+  function dropSession(message) {
+    if (stream) stream.close();
+    stream = null;
+    const code = session && session.code;
+    saveSession(null);
+    state = null;
+    ui.screen = 'home';
+    ui.teamsOpen = false;
+    ui.code = code || '';
+    history.replaceState(null, '', '/');
+    if (message) toast(message);
+    render();
+  }
+
+  // Sounds and one-off animations, worked out from what changed between two states.
+  function react(prev, next) {
+    if (!prev || prev.room.stage !== next.room.stage) {
+      ui.sel = null;
+      ui.kickId = null;
+      ui.peeking = false;
+      ui.confirm = null;
+      if (next.room.stage !== 'lobby') ui.teamsOpen = false;
+    }
+    const pi = prev && prev.imposter;
+    const ni = next.imposter;
+    if (ni && ni.step === 'reveal' && (!pi || pi.step !== 'reveal')) {
+      ui.revealUntil = Date.now() + 1700;
+      setTimeout(render, 1750);
+    }
+    // Imposter makes no sounds at all, on purpose.
+
+    const ph = prev && prev.hearts;
+    const nh = next.hearts;
+    if (nh) {
+      const sameRound = ph && ph.round === nh.round;
+      if (sameRound && nh.drawn > ph.drawn) {
+        Sound.play('flip');
+        if (nh.step === 'done') setTimeout(() => Sound.play('win'), 350);
+        else setTimeout(() => Sound.play('miss'), 300);
+      }
+      if (nh.step === 'draw' && nh.current === next.me.id && (!ph || ph.current !== nh.current || !sameRound)) {
+        setTimeout(() => Sound.play('yourturn'), sameRound ? 700 : 0);
+      }
+    }
+
+    const pw = prev && prev.whoami;
+    const nw = next.whoami;
+    if (nw && pw && pw.round === nw.round) {
+      if (pw.me && pw.me.hidden && nw.me && !nw.me.hidden) Sound.play('reveal');
+      else if (nw.solved.length > pw.solved.length) Sound.play('correct');
+    }
+    if (nw && (!pw || pw.round !== nw.round)) Sound.play('shuffle');
+
+    const pc = prev && prev.charades;
+    const nc = next.charades;
+    if (!nc) return;
+    if (pc && pc.step === 'act' && nc.step === 'act' && pc.live && nc.live) {
+      if (nc.live.got > pc.live.got) { Sound.play('correct'); flash('plus'); }
+      if (nc.live.skipped > pc.live.skipped) { Sound.play('skip'); flash('minus'); }
+    }
+    if (nc.step === 'act' && (!pc || pc.step !== 'act')) {
+      ui.flash = null;
+      Sound.play('go');
+    }
+    if (nc.step === 'summary' && pc && pc.step === 'act') Sound.play('timeup');
+    if (nc.step === 'over' && (!pc || pc.step !== 'over')) Sound.play('win');
+    if (nc.step === 'summary' && pc && pc.step === 'summary' && pc.lastTurn && nc.lastTurn) {
+      const a = pc.lastTurn.log.filter((e) => e.ok).length;
+      const b = nc.lastTurn.log.filter((e) => e.ok).length;
+      if (b !== a) Sound.play(b > a ? 'correct' : 'skip');
+    }
+  }
+
+  function flash(kind) {
+    ui.flash = { kind, n: (ui.flash ? ui.flash.n : 0) + 1 };
+  }
+
+  function toast(text) {
+    const id = Math.random();
+    ui.toast = { text, id };
+    render();
+    setTimeout(() => {
+      if (ui.toast && ui.toast.id === id) {
+        ui.toast = null;
+        render();
+      }
+    }, 3200);
+  }
+
+  function confirmTap(key) {
+    if (ui.confirm === key) {
+      ui.confirm = null;
+      return true;
+    }
+    ui.confirm = key;
+    setTimeout(() => {
+      if (ui.confirm === key) {
+        ui.confirm = null;
+        render();
+      }
+    }, 3000);
+    render();
+    return false;
+  }
+
+  // ---------- helpers for markup ----------
+
+  const ICONS = {
+    back: '<path d="M15 5l-7 7 7 7"/>',
+    close: '<path d="M6 6l12 12M18 6L6 18"/>',
+    share: '<path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M12 3v12M7 8l5-5 5 5"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    check: '<path d="M5 12l5 5 9-10"/>',
+    shuffle: '<path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/>',
+    edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+    mask: '<path d="M3 9c3-2 6-2 9 0 3-2 6-2 9 0-.5 5-3 8-6 8-1.5 0-2.3-1-3-2.5-.7 1.5-1.5 2.5-3 2.5-3 0-5.5-3-6-8z"/><circle cx="8" cy="11" r="1.2"/><circle cx="16" cy="11" r="1.2"/>',
+    clock: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/>',
+    heart: '<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/>',
+    who: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
+    camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+    hand: '<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12"/><path d="M11 11.5v-2a1.5 1.5 0 0 1 3 0V12"/><path d="M14 10.5a1.5 1.5 0 0 1 3 0V12"/><path d="M17 11.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-2a6 6 0 0 1-4.6-2.2L4.3 15a1.6 1.6 0 0 1 2.5-2L8 14.5"/>',
+    eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    sound: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 9a4 4 0 0 1 0 6"/><path d="M19 6.5a7.5 7.5 0 0 1 0 11"/>',
+    muted: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9l5 5M22 9l-5 5"/>',
+    home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>',
+  };
+  function icon(name, size, width) {
+    return '<svg width="' + (size || 22) + '" height="' + (size || 22) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (width || 2.6) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[name] + '</svg>';
+  }
+  const PLAY = '<svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>';
+  const PAUSE = '<svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
+
+  function player(id) {
+    return state && state.room.players.find((p) => p.id === id);
+  }
+  function avatar(p, cls) {
+    if (!p) return '<span class="avatar ' + (cls || '') + '" style="background:#fff">?</span>';
+    return '<span class="avatar ' + (cls || '') + '" style="background:' + esc(p.color) + '">' + esc(p.name.charAt(0).toUpperCase()) + '</span>';
+  }
+  function nameOf(id) {
+    const p = player(id);
+    if (!p) return 'Someone';
+    return state && p.id === state.me.id ? 'You' : p.name;
+  }
+  function dis(cond) {
+    return cond ? ' disabled' : '';
+  }
+  function teamOf(index) {
+    return state.room.teams[index];
+  }
+  function teamStyle(t) {
+    return 'background:' + t.color + ';color:' + t.ink;
+  }
+  function muteButton() {
+    const m = Sound.isMuted();
+    return '<button class="icon-btn square pop" data-act="mute" aria-label="' + (m ? 'Turn sound on' : 'Mute sound') + '">' + icon(m ? 'muted' : 'sound', 20, 2.4) + '</button>';
+  }
+  function lobbyButton() {
+    if (!state.me.isHost) return '';
+    const sure = ui.confirm === 'lobby';
+    return '<button class="mini pop' + (sure ? ' yellow' : '') + '" data-act="toLobby">' + (sure ? 'Sure? Tap again' : icon('home', 18) + 'Lobby') + '</button>';
+  }
+  function offlineBar() {
+    return session && !online ? '<div class="offline-bar">Reconnecting…</div>' : '';
+  }
+  function waitingDots(text) {
+    return '<div class="col center"><div class="dots" aria-hidden="true"><span></span><span></span><span></span></div><div class="display" style="font-size:22px">' + esc(text) + '</div></div>';
+  }
+  function gameTag(game, text) {
+    return '<span class="tag tilt-l" style="background:' + GAMES[game].color + '">' + esc(text) + '</span>';
+  }
+
+  // ---------- screens: before joining ----------
+
+  function homeScreen() {
+    const ready = ui.code.length === 4;
+    const stickers = GAME_ORDER.map((g, i) =>
+      '<span class="tag float" style="--r:' + (i % 2 ? 2 : -3) + 'deg;animation-delay:' + (i * 0.4) + 's;background:' + GAMES[g].color + ';box-shadow:none">' + icon(GAMES[g].icon, 20, 2.2) + esc(GAMES[g].name) + '</span>'
+    ).join('');
+    return '<div class="screen">' +
+      '<div class="logo"><span>Bros</span></div>' +
+      '<p class="lead">Grab your phones.<br>It\'s game night.</p>' +
+      '<section class="join-card">' +
+        '<label for="code" class="display h2">Join the crew</label>' +
+        '<div class="row">' +
+          '<input id="code" class="field code-field" data-model="code" data-enter="goJoin" value="' + esc(ui.code) + '" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false">' +
+          '<button class="go pop" data-act="goJoin"' + dis(!ready || ui.busy) + '>Go!</button>' +
+        '</div>' +
+        '<div class="small">' + (ready ? 'Locked in. Hit Go!' : 'Ask the host for the 4-letter code') + '</div>' +
+      '</section>' +
+      '<section class="card col">' +
+        '<div><h2 class="display h2">Hosting tonight?</h2><div class="muted">One room, one code. Pick games inside.</div></div>' +
+        '<div class="row wrap" aria-label="Games in Bros">' + stickers + '</div>' +
+      '</section>' +
+      '<div class="grow"></div>' +
+      '<button class="btn pop" data-act="create">' + icon('plus', 24, 3) + 'Create a room</button>' +
+    '</div>';
+  }
+
+  function nameScreen() {
+    const name = ui.name.trim();
+    const vibe = VIBES[ui.vibe] || VIBES[0];
+    return '<div class="screen">' +
+      '<div class="row between">' +
+        '<button class="icon-btn pop" data-act="home" aria-label="Back">' + icon('back') + '</button>' +
+        '<div style="font-weight:900;font-size:15px">' + (ui.mode === 'create' ? 'Hosting a new room' : 'Joining <span class="display" style="font-size:20px;letter-spacing:2px">' + esc(ui.code) + '</span>') + '</div>' +
+      '</div>' +
+      '<div class="nametag">' +
+        '<div class="top"><b>HELLO</b><span class="label">my name is</span></div>' +
+        '<div class="body">' +
+          '<label for="name" class="sr">Your name</label>' +
+          '<input id="name" data-model="name" data-enter="submitName" value="' + esc(ui.name) + '" maxlength="14" placeholder="tap to write" autocomplete="nickname" spellcheck="false">' +
+          '<div class="face" aria-hidden="true">' + esc(vibe.mark) + '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="col">' +
+        '<h2 class="display h2">Pick your vibe</h2>' +
+        '<div class="grid4">' + VIBES.map((v, i) =>
+          '<button class="vibe pop' + (i === ui.vibe ? ' sel' : '') + '" data-act="vibe" data-v="' + i + '" aria-pressed="' + (i === ui.vibe) + '"><b>' + esc(v.mark) + '</b><span>' + esc(v.label) + '</span></button>'
+        ).join('') + '</div>' +
+      '</div>' +
+      '<div class="grow"></div>' +
+      '<button class="btn mint pop" data-act="submitName"' + dis(!name || ui.busy) + '>' +
+        (ui.busy ? 'One sec…' : !name ? 'Write your name' : ui.mode === 'create' ? 'Create the room' : 'Stick it on & join') +
+      '</button>' +
+    '</div>';
+  }
+
+  function loadingScreen() {
+    return '<div class="screen center">' + offlineBar() + '<div class="grow"></div>' + waitingDots('Getting your seat…') + '<div class="grow"></div></div>';
+  }
+
+  // ---------- lobby ----------
+
+  function startCheck() {
+    const r = state.room;
+    const n = r.players.length;
+    if (r.game === 'imposter') {
+      const need = 3 - n;
+      if (need > 0) return { ok: false, hint: 'Need ' + plural(need, 'more bro') + ' to start' };
+      return { ok: true, hint: plural(n, 'bro') + ' ready · ' + plural(Math.min(r.settings.imposters, r.settings.maxImposters), 'imposter') };
+    }
+    if (r.game === 'hearts') {
+      if (n < 2) return { ok: false, hint: 'Need 1 more bro to start' };
+      return { ok: true, hint: plural(n, 'bro') + ' · ' + (r.settings.deck === 'full' ? 'full deck of 52' : n + ' cards, one is the 3 of hearts') };
+    }
+    if (r.game === 'whoami') {
+      if (n < 2) return { ok: false, hint: 'Need 1 more bro to start' };
+      const missing = n - r.poolCount;
+      if (missing > 0) return { ok: false, hint: 'Add ' + missing + ' more ' + (missing === 1 ? 'person' : 'people') + ' to the pool' };
+      return { ok: true, hint: plural(n, 'bro') + ' · ' + r.poolCount + ' people in the pool' };
+    }
+    const unassigned = r.players.filter((p) => p.team == null || p.team >= r.teams.length).length;
+    if (unassigned) return { ok: false, hint: plural(unassigned, 'bro') + ' still need a team' };
+    const small = r.teams.find((t) => t.members.length < 2);
+    if (small) return { ok: false, hint: small.name + ' needs at least 2 bros' };
+    if (!r.hatCount) return { ok: false, hint: 'Drop some words in the hat first' };
+    return { ok: true, hint: plural(n, 'bro') + ' · ' + r.teams.length + ' teams · ' + plural(r.hatCount, 'word') };
+  }
+
+  function crewChips() {
+    const r = state.room;
+    return r.players.map((p) => {
+      const open = state.me.isHost && ui.kickId === p.id && p.id !== state.me.id;
+      return '<span class="chip popin' + (p.connected ? '' : ' offline') + '" data-key="' + esc(p.id) + '">' +
+        (state.me.isHost && p.id !== state.me.id
+          ? '<button class="chip-btn" data-act="kickToggle" data-id="' + esc(p.id) + '" aria-label="Options for ' + esc(p.name) + '" style="border:0;background:none;padding:0;display:inline-flex;align-items:center;gap:6px;font:inherit">' + avatar(p) + '<span class="name">' + esc(p.name) + '</span></button>'
+          : avatar(p) + '<span class="name">' + esc(p.id === state.me.id ? p.name + ' (you)' : p.name) + '</span>') +
+        (p.isHost ? '<span class="badge">HOST</span>' : '') +
+        (open ? '<button class="x" data-act="kick" data-id="' + esc(p.id) + '" aria-label="Remove ' + esc(p.name) + '">×</button>' : '') +
+      '</span>';
+    }).join('');
+  }
+
+  function wordBox() {
+    const r = state.room;
+    const full = r.myWords.length >= r.wordsPerPlayer;
+    return '<section class="word-box">' +
+      '<div class="row between"><label for="word" class="display" style="font-size:21px">Drop words in the hat</label><span style="font-weight:900;font-size:14px">' + r.myWords.length + ' / ' + r.wordsPerPlayer + '</span></div>' +
+      '<div class="row">' +
+        '<input id="word" class="field" data-model="word" data-enter="addWord" value="' + esc(ui.word) + '" maxlength="30" placeholder="' + (full ? 'That\'s your 5!' : 'e.g. Penguin') + '" autocomplete="off"' + dis(full) + '>' +
+        '<button class="icon-btn square pop" style="width:48px;height:48px;background:var(--yellow)" data-act="addWord" aria-label="Add word"' + dis(full || !ui.word.trim()) + '>' + icon('plus', 22, 3) + '</button>' +
+      '</div>' +
+      (r.myWords.length ? '<div class="row wrap" style="gap:6px">' + r.myWords.map((w) =>
+        '<span class="word-chip popin" data-key="' + esc(w.id) + '">' + esc(w.text) + '<button data-act="removeWord" data-id="' + esc(w.id) + '" aria-label="Remove ' + esc(w.text) + '">×</button></span>'
+      ).join('') + '</div>' : '<div class="small">Only you can see your words. Everyone adds up to 5.</div>') +
+    '</section>';
+  }
+
+  function peopleBox() {
+    const r = state.room;
+    const full = r.myPeople.length >= r.peoplePerPlayer;
+    const canAdd = !full && !ui.sending && (ui.person.trim() || ui.personImage);
+    return '<section class="people-box">' +
+      '<div class="row between"><label for="person" class="display" style="font-size:21px">Add people to guess</label><span style="font-weight:900;font-size:14px">' + r.myPeople.length + ' / ' + r.peoplePerPlayer + '</span></div>' +
+      '<div class="small">Celebs, friends, characters. A name, a photo, or both. You\u2019ll never get your own.</div>' +
+      '<div class="row">' +
+        '<label class="photo-pick pop" aria-label="' + (ui.personImage ? 'Change photo' : 'Add a photo') + '">' +
+          (ui.personImage ? '<img src="' + esc(ui.personImage) + '" alt="">' : icon('camera', 24, 2.2)) +
+          '<input type="file" accept="image/*" data-file="photo"' + dis(full) + '>' +
+        '</label>' +
+        '<input id="person" class="field" data-model="person" data-enter="addPerson" value="' + esc(ui.person) + '" maxlength="24" placeholder="' + (full ? 'That\'s your 5!' : ui.personImage ? 'Name (optional)' : 'e.g. Rihanna') + '" autocomplete="off"' + dis(full) + '>' +
+        '<button class="icon-btn square pop" style="width:48px;height:48px;background:var(--yellow)" data-act="addPerson" aria-label="Add person"' + dis(!canAdd) + '>' + (ui.sending ? '…' : icon('plus', 22, 3)) + '</button>' +
+      '</div>' +
+      (r.myPeople.length ? '<div class="row wrap" style="gap:6px">' + r.myPeople.map((e) =>
+        '<span class="person-chip popin" data-key="' + esc(e.id) + '">' +
+          (e.hasImage ? '<img class="thumb" src="' + esc(imgUrl(e.id)) + '" alt="">' : '<span class="thumb">' + esc((e.name || '?').charAt(0).toUpperCase()) + '</span>') +
+          '<span class="nm">' + esc(e.name || 'Photo') + '</span>' +
+          '<button data-act="removePerson" data-id="' + esc(e.id) + '" aria-label="Remove ' + esc(e.name || 'photo') + '">×</button></span>'
+      ).join('') + '</div>' : '<div class="small">Only you can see who you added.</div>') +
+    '</section>';
+  }
+
+  function lobbySettings() {
+    const r = state.room;
+    const host = state.me.isHost;
+    if (r.game === 'imposter') {
+      if (!host) return '';
+      return '<section class="card flat row between" style="padding:12px 14px">' +
+        '<div><div style="font-weight:900;font-size:16px">Imposters</div><div class="muted" style="font-size:13px">How many liars per round</div></div>' +
+        '<div class="stepper"><button class="pop" data-act="imposters" data-d="-1" aria-label="Fewer imposters"' + dis(r.settings.imposters <= 1) + '>−</button><span class="num">' + r.settings.imposters + '</span><button class="pop" data-act="imposters" data-d="1" aria-label="More imposters"' + dis(r.settings.imposters >= 3) + '>+</button></div>' +
+      '</section>' +
+      (r.settings.imposters > r.settings.maxImposters ? '<div class="small">With ' + r.players.length + ' bros there will be ' + plural(r.settings.maxImposters, 'imposter') + '.</div>' : '');
+    }
+    if (r.game === 'hearts') {
+      const full = r.settings.deck === 'full';
+      return '<section class="card flat col" style="padding:12px 14px">' +
+        '<div class="row between"><span style="font-weight:900;font-size:16px">The deck</span>' +
+          (host
+            ? '<div class="seg"><button class="' + (!full ? 'on' : '') + '" data-act="deck" data-deck="perPlayer">1 per bro</button><button class="' + (full ? 'on' : '') + '" data-act="deck" data-deck="full">Full 52</button></div>'
+            : '<span class="pill">' + (full ? 'Full deck' : '1 card per bro') + '</span>') +
+        '</div>' +
+        '<div class="muted" style="font-size:13px">' + (full
+          ? 'All 52 cards face down. Take turns flipping until someone finds the 3 of hearts.'
+          : 'One card per bro, all face down. Everyone flips one in turn. Whoever gets the 3 of hearts wins.') + '</div>' +
+      '</section>';
+    }
+    if (r.game === 'whoami') {
+      return peopleBox() +
+        '<div class="row between card flat" style="padding:8px 14px;background:var(--yellow)"><span style="font-weight:900">People in the pool</span><span class="display" style="font-size:28px">' + r.poolCount + '</span></div>';
+    }
+    const mine = r.players.find((p) => p.id === state.me.id);
+    const myTeam = mine && mine.team != null ? teamOf(mine.team) : null;
+    const teamCards = r.teams.map((t) =>
+      '<div class="team-mini" style="' + teamStyle(t) + '"><b>' + esc(t.name) + '</b><span class="small">' + (t.members.length ? t.members.map((id) => esc(nameOf(id))).join(', ') : 'No one yet') + '</span></div>'
+    ).join('');
+    return (host
+      ? '<section class="card flat col" style="padding:12px">' +
+          '<div class="row between"><span style="font-weight:900;font-size:16px">Teams</span><button class="mini yellow pop" data-act="openTeams">' + icon('edit', 16) + 'Edit teams</button></div>' +
+          '<div class="grid2" style="gap:8px">' + teamCards + '</div>' +
+          '<div class="row between"><span style="font-weight:900;font-size:14px">Seconds per turn</span><div class="seg">' + TURN_CHOICES.map((s) =>
+            '<button class="' + (r.settings.turnSeconds === s ? 'on' : '') + '" data-act="seconds" data-s="' + s + '">' + s + '</button>'
+          ).join('') + '</div></div>' +
+        '</section>'
+      : (myTeam
+        ? '<div class="row wrap" style="font-weight:900;font-size:15px">You\'re on <span class="tag tilt-l" style="' + teamStyle(myTeam) + ';box-shadow:none;font-size:17px">' + esc(myTeam.name) + '</span>' +
+            (myTeam.members.length > 1 ? 'with ' + myTeam.members.filter((id) => id !== state.me.id).map((id) => esc(nameOf(id))).join(' & ') : '') + '</div>'
+        : '<div class="small">The host is putting you on a team…</div>')) +
+      wordBox() +
+      '<div class="row between card flat" style="padding:8px 14px;background:var(--yellow)"><span style="font-weight:900">Words in the hat</span><span class="display" style="font-size:28px">' + r.hatCount + '</span></div>';
+  }
+
+  function lobbyScreen() {
+    const r = state.room;
+    const host = state.me.isHost;
+    const g = GAMES[r.game];
+    const check = startCheck();
+    return '<div class="screen">' +
+      offlineBar() +
+      '<div class="row between">' +
+        '<button class="' + (ui.confirm === 'leave' ? 'mini yellow' : 'icon-btn') + ' pop" data-act="leave" aria-label="Leave room">' + (ui.confirm === 'leave' ? 'Leave? Tap again' : icon('close', 20, 2.8)) + '</button>' +
+        (host ? '<span class="badge" style="font-size:12px;padding:4px 8px">YOU\'RE THE HOST</span>' : '') +
+      '</div>' +
+      '<section class="code-card">' +
+        '<div><div class="label">Room code</div><div class="code">' + esc(r.code) + '</div></div>' +
+        '<button class="mini pop" data-act="invite">' + icon('share', 18, 2.4) + 'Invite</button>' +
+      '</section>' +
+      (host
+        ? '<section class="col"><h2 class="display h2">Pick tonight\'s game</h2><div class="grid2">' +
+            GAME_ORDER.map((id) =>
+              '<button class="game-pick pop' + (r.game === id ? ' sel' : '') + '" style="background:' + GAMES[id].color + '" data-act="setGame" data-game="' + id + '" aria-pressed="' + (r.game === id) + '">' + icon(GAMES[id].icon, 24, 2.2) + esc(GAMES[id].name) + '</button>'
+            ).join('') +
+          '</div></section>'
+        : '<section class="card flat row between" style="padding:10px 14px"><span style="font-weight:900">Host picked</span><span class="tag tilt-l" style="background:' + g.color + ';box-shadow:none">' + esc(g.name) + '</span></section>') +
+      '<section class="col">' +
+        '<div class="row between"><h2 class="display h2">The crew</h2><span style="font-weight:900">' + r.players.length + ' / 12</span></div>' +
+        '<div class="row wrap" style="gap:8px">' + crewChips() +
+          '<span class="chip" style="border-style:dashed;box-shadow:none;padding:5px 12px;font-size:13px"><i class="blink"></i>waiting for bros…</span>' +
+        '</div>' +
+        (host && r.players.length > 1 ? '<div class="small" style="color:var(--muted)">Tap a bro to remove them.</div>' : '') +
+      '</section>' +
+      lobbySettings() +
+      '<div class="grow"></div>' +
+      (host
+        ? '<div class="col" style="gap:8px"><div class="center small" style="font-size:14px">' + esc(check.hint) + '</div>' +
+            '<button class="btn pop" style="box-shadow:5px 5px 0 ' + g.color + '" data-act="start"' + dis(!check.ok) + '>Start ' + esc(g.name) + '</button></div>'
+        : waitingDots('Waiting for the host to start')) +
+    '</div>';
+  }
+
+  function teamsScreen() {
+    const r = state.room;
+    const sel = ui.sel && player(ui.sel) ? ui.sel : null;
+    const chip = (p) => '<button class="chip pop' + (sel === p.id ? ' sel' : '') + '" data-key="' + esc(p.id) + '" data-act="selectBro" data-id="' + esc(p.id) + '">' + avatar(p, '') + '<span class="name">' + esc(p.name) + '</span></button>';
+    const bench = r.players.filter((p) => p.team == null || p.team >= r.teams.length);
+    const small = r.teams.some((t) => t.members.length < 2);
+    const notReady = bench.length > 0 || small;
+    return '<div class="screen">' +
+      offlineBar() +
+      '<div class="row between">' +
+        '<button class="icon-btn pop" data-act="closeTeams" aria-label="Back to lobby">' + icon('back') + '</button>' +
+        '<span class="tag tilt-r" style="background:var(--mint)">Charades · Teams</span>' +
+        muteButton() +
+      '</div>' +
+      '<div><h1 class="display h1">Set the teams</h1><div class="muted">' + (sel ? 'Now tap a team to move ' + esc(nameOf(sel)) : 'Tap a bro, then tap the team to move them.') + '</div></div>' +
+      '<div class="row">' +
+        '<div class="card flat row between" style="flex:1;padding:4px 6px 4px 12px"><span style="font-weight:900">Teams</span>' +
+          '<div class="stepper"><button class="pop" data-act="teamCount" data-d="-1" aria-label="Fewer teams"' + dis(r.teams.length <= 2) + '>−</button><span class="num">' + r.teams.length + '</span><button class="pop" data-act="teamCount" data-d="1" aria-label="More teams"' + dis(r.teams.length >= 4) + '>+</button></div>' +
+        '</div>' +
+        '<button class="mini yellow pop" style="min-height:52px" data-act="shuffleTeams">' + icon('shuffle', 18, 2.4) + 'Shuffle</button>' +
+      '</div>' +
+      r.teams.map((t) => {
+        const members = t.members.map(player).filter(Boolean);
+        const canDrop = sel && !t.members.includes(sel);
+        return '<section class="team">' +
+          '<header style="' + teamStyle(t) + '"><b>' + esc(t.name) + '</b><span style="font-weight:900;font-size:14px">' + plural(members.length, 'bro') + '</span></header>' +
+          '<div class="members">' + members.map(chip).join('') +
+            (canDrop ? '<button class="drop pop popin" data-act="moveTo" data-team="' + t.index + '" style="background:' + t.color + '22">' + icon('plus', 16, 3) + 'Move ' + esc(nameOf(sel)) + ' here</button>' : '') +
+            (!members.length && !canDrop ? '<span class="muted" style="padding:6px 4px">No one yet</span>' : '') +
+          '</div></section>';
+      }).join('') +
+      (bench.length ? '<section class="card dashed col" style="padding:10px"><div class="row" style="font-weight:900;font-size:14px"><i class="blink"></i>No team yet</div><div class="row wrap" style="gap:8px">' + bench.map(chip).join('') + '</div></section>' : '') +
+      '<div class="grow"></div>' +
+      '<div class="col" style="gap:8px"><div class="center small" style="font-size:14px">' + (bench.length ? plural(bench.length, 'bro') + ' still need a team' : small ? 'Every team needs at least 2 bros' : 'Looking fair. Let\u2019s go!') + '</div>' +
+        '<button class="btn pop" style="box-shadow:5px 5px 0 var(--mint)" data-act="closeTeams"' + dis(notReady) + '>Lock in teams</button></div>' +
+    '</div>';
+  }
+
+  // ---------- Imposter (no sounds on purpose) ----------
+
+  function imposterHeader(im) {
+    return '<div class="row between">' + gameTag('imposter', 'Imposter · Round ' + im.round) + lobbyButton() + '</div>';
+  }
+
+  function secretFace(im) {
+    if (im.role === 'imposter') {
+      return '<div class="face-up" style="background:var(--tomato)">' +
+        '<div style="width:110px;height:110px;border-radius:50%;background:var(--ink);color:#fff;display:flex;align-items:center;justify-content:center;transform:rotate(-8deg)">' + icon('mask', 66, 1.8) + '</div>' +
+        '<span class="label" style="font-size:15px;letter-spacing:3px">You are the</span>' +
+        '<span class="big-word" style="font-size:56px">IMPOSTER</span>' +
+        '<span class="pill">Hint: ' + esc(im.category) + '</span>' +
+        '<span style="font-weight:800;font-size:15px;max-width:260px">Blend in. Figure out the word before they figure out you.</span>' +
+      '</div>';
+    }
+    return '<div class="face-up" style="background:var(--yellow)">' +
+      '<span class="label" style="font-size:15px;letter-spacing:3px">The word is</span>' +
+      '<span class="big-word" style="font-size:' + (im.word.length > 9 ? 48 : 68) + 'px">' + esc(im.word.toUpperCase()) + '</span>' +
+      '<span class="pill">Category: ' + esc(im.category) + '</span>' +
+      '<span style="font-weight:800;font-size:15px;max-width:260px;margin-top:8px">Describe it without saying it. Find the faker' + (im.imposterCount > 1 ? 's (there are ' + im.imposterCount + ')' : '') + '.</span>' +
+    '</div>';
+  }
+
+  function imposterCards(im) {
+    if (!im.playing) {
+      return '<div class="grow"></div>' + waitingDots('You joined mid-round') + '<div class="center muted">You\u2019ll get a card next round.</div><div class="grow"></div>';
+    }
+    const seen = im.seen.includes(state.me.id);
+    const ready = im.ready.includes(state.me.id);
+    const total = im.participants.length;
+    const looked = im.participants.filter((id) => im.seen.includes(id)).length;
+    const readyCount = im.participants.filter((id) => im.ready.includes(id)).length;
+    return '<div><h1 class="display h1">Your secret</h1><div class="muted" style="font-size:15px">Hide your screen. Hold the card to peek.</div></div>' +
+      '<div class="secret' + (ui.peeking ? ' peek' : '') + '" data-peek role="button" tabindex="0" aria-label="Hold to peek at your secret">' +
+        (ui.peeking ? secretFace(im) :
+          '<div class="face-down"><div class="hand">' + icon('hand', 58, 1.8) + '</div><div class="display" style="background:var(--ink);border-radius:14px;padding:8px 16px;font-size:24px">Hold to peek</div></div>') +
+      '</div>' +
+      '<div class="seen-dots">' + im.participants.map((id) => '<i class="' + (im.seen.includes(id) ? 'on' : '') + '"></i>').join('') + '<span style="margin-left:6px">' + looked + ' of ' + total + ' have looked</span></div>' +
+      (ready
+        ? '<button class="btn" disabled>Waiting for the others… ' + readyCount + '/' + total + '</button>'
+        : '<button class="btn pop" style="box-shadow:5px 5px 0 var(--tomato)" data-act="ready"' + dis(!seen) + '>' + (seen ? 'Got it. I\u2019m ready' : 'Peek first') + '</button>') +
+      (state.me.isHost ? '<button class="mini pop" style="align-self:center" data-act="startTalk">Skip waiting · start talking</button>' : '');
+  }
+
+  function imposterTalk(im) {
+    const order = im.order;
+    const len = order.length || 1;
+    const idx = im.turn % len;
+    const lap = Math.floor(im.turn / len) + 1;
+    const cur = player(order[idx]);
+    const t = im.timer;
+    const leftMs = t.running ? Math.max(0, t.endsAt - now()) : t.remainingMs;
+    const secs = Math.ceil(leftMs / 1000);
+    const clock = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
+    const host = state.me.isHost;
+    const peekLabel = im.role === 'imposter' ? 'IMPOSTER' : im.word ? im.word.toUpperCase() : '';
+    return '<h1 class="display h1">Talk it out</h1>' +
+      '<section class="card col center" style="gap:10px">' +
+        '<span class="label">' + (cur && cur.id === state.me.id ? 'Your turn' : lap > 1 ? 'Round ' + lap + ' · now talking' : 'Now talking') + '</span>' +
+        (cur ? '<div class="speaker" data-key="spk' + im.turn + '" style="background:' + esc(cur.color) + '"><span class="avatar lg" style="background:#fff">' + esc(cur.name.charAt(0).toUpperCase()) + '</span><b>' + esc(nameOf(cur.id)) + '</b></div>' : '') +
+        '<span class="muted" style="text-align:center">Say one word or clue about the secret. Keep it vague.</span>' +
+      '</section>' +
+      '<section class="col" style="gap:8px"><div style="font-weight:900">Speaking order</div><div class="row wrap" style="gap:8px">' +
+        order.map((id, i) => {
+          const p = player(id);
+          return '<span class="spk' + (i === idx ? ' now' : i < idx ? ' done' : '') + '">' + avatar(p) + esc(nameOf(id)) + '</span>';
+        }).join('') +
+      '</div></section>' +
+      '<section class="row" style="align-items:stretch">' +
+        '<div class="clock-card' + (t.running ? ' tick' : '') + '"><span class="label" style="font-size:12px">Discussion</span><b>' + clock + '</b></div>' +
+        (host ? '<button class="icon-btn square pop" style="width:76px;height:auto;border-radius:20px;box-shadow:4px 4px 0 var(--ink)" data-act="talkTimer" aria-label="' + (t.running ? 'Pause timer' : 'Start timer') + '">' + (t.running ? PAUSE : PLAY) + '</button>' : '') +
+        (im.playing ? '<button class="peek-btn' + (ui.peeking ? ' on' : '') + '" data-peek aria-label="Hold to see your word again">' + (ui.peeking ? '<b>' + esc(peekLabel) + '</b><span>let go to hide</span>' : icon('eye', 24, 2.2) + '<span>Hold to peek</span>') + '</button>' : '') +
+      '</section>' +
+      '<div class="grow"></div>' +
+      (host
+        ? '<div class="row"><button class="btn light pop" style="flex:1;font-size:20px" data-act="nextSpeaker">Next bro</button><button class="btn pop" style="flex:2;font-size:22px;box-shadow:5px 5px 0 var(--tomato)" data-act="reveal">Reveal imposter</button></div>'
+        : '<div class="card dashed center" style="font-weight:900">Point fingers out loud. The host reveals the imposter when you\u2019re done.</div>');
+  }
+
+  function imposterReveal(im) {
+    const host = state.me.isHost;
+    const score = state.room.imposterScore;
+    if (Date.now() < ui.revealUntil) {
+      return '<div class="grow"></div><div class="col center" style="gap:22px">' +
+        '<h1 class="display h1" style="text-align:center">Fingers pointed.<br>Who\u2019s the faker?</h1>' +
+        '<div class="drum shake"><span>?</span></div><div style="font-weight:900">Drumroll…</div></div><div class="grow"></div>';
+    }
+    const imps = im.reveal.imposters.map(player).filter(Boolean);
+    const many = im.reveal.imposters.length > 1;
+    const v = im.verdict;
+    return '<div class="col center" style="gap:14px;padding-top:6px">' +
+      '<span class="label rise">' + (many ? 'The imposters were' : 'The imposter was') + '</span>' +
+      '<div class="reveal-card">' +
+        '<div class="row" style="gap:6px">' + imps.map((p) => avatar(p, 'lg')).join('') + '</div>' +
+        '<div class="who">' + (imps.length ? imps.map((p) => esc(nameOf(p.id))).join(' & ') : 'Someone who left') + '</div>' +
+      '</div>' +
+      '<div class="pill rise" style="animation-delay:.35s;display:flex;align-items:center;gap:8px;font-size:16px">The word was <span class="display" style="font-size:24px;background:var(--yellow);border:2px solid var(--ink);border-radius:10px;padding:0 8px">' + esc(im.reveal.word.toUpperCase()) + '</span></div>' +
+    '</div>' +
+    (!v && host
+      ? '<div class="col rise" style="animation-delay:.5s"><div class="display center" style="font-size:22px">Did the crew catch ' + (many ? 'them' : 'the faker') + '?</div>' +
+          '<div class="grid2"><button class="btn mint pop" style="font-size:20px" data-act="verdict" data-result="caught">' + icon('check', 22, 3.2) + 'Caught</button><button class="btn light pop" style="font-size:20px" data-act="verdict" data-result="escaped">' + icon('close', 22, 3.2) + 'Got away</button></div></div>'
+      : '') +
+    (!v && !host ? '<div class="card dashed center rise" style="font-weight:900">Host is calling it… caught or got away?</div>' : '') +
+    (v
+      ? '<div class="col rise"><div class="verdict" style="background:' + (v === 'caught' ? 'var(--mint)' : 'var(--pink)') + '">' + (v === 'caught' ? 'Crew wins! Busted.' : 'Imposter wins! Smooth.') + '</div>' +
+          '<div class="card flat col" style="padding:12px"><div class="row between" style="font-weight:900;font-size:14px"><span>Tonight\u2019s score</span><span>' + plural(score.crew + score.imposters, 'round') + '</span></div>' +
+          '<div class="row"><div class="score-box" style="background:var(--mint)">Crew <b>' + score.crew + '</b></div><div class="score-box" style="background:var(--tomato)">Imposters <b>' + score.imposters + '</b></div></div></div></div>'
+      : '') +
+    '<div class="grow"></div>' +
+    (v && host ? '<div class="row"><button class="btn light pop" style="flex:1;font-size:18px" data-act="toLobbyNow">Lobby</button><button class="btn pop" style="flex:2;font-size:22px;box-shadow:5px 5px 0 var(--tomato)" data-act="newRound">New round</button></div>' : '') +
+    (v && !host ? '<div class="display center" style="font-size:20px">Next round coming up…</div>' : '');
+  }
+
+  function imposterScreen() {
+    const im = state.imposter;
+    let body = '';
+    if (im.step === 'cards') body = imposterCards(im);
+    else if (im.step === 'talk') body = imposterTalk(im);
+    else body = imposterReveal(im);
+    return '<div class="screen">' + offlineBar() + imposterHeader(im) + body + '</div>';
+  }
+
+  // ---------- Charades ----------
+
+  function scoreStrip(ch) {
+    const teams = state.room.teams;
+    return '<section class="grid2" style="gap:10px">' + teams.map((t, i) =>
+      '<div class="team-score ' + (i === ch.teamTurn && ch.step !== 'over' ? 'up' : 'down') + '" style="' + teamStyle(t) + '"><span>' + esc(t.name) + '</span><b>' + ch.scores[i] + '</b></div>'
+    ).join('') + '</section>';
+  }
+
+  function charadesHeader(ch) {
+    return '<div class="row between">' +
+      gameTag('charades', ch.step === 'over' ? 'Charades · Final' : 'Charades · Turn ' + (ch.turnsPlayed + (ch.step === 'summary' ? 0 : 1))) +
+      '<div class="row" style="gap:8px">' + lobbyButton() + muteButton() + '</div>' +
+    '</div>';
+  }
+
+  function charadesPick(ch) {
+    const team = teamOf(ch.teamTurn);
+    const host = state.me.isHost;
+    const members = team.members.map(player).filter(Boolean);
+    const actor = ch.actorId ? player(ch.actorId) : null;
+    const mine = player(state.me.id);
+    const myTeam = mine && mine.team != null ? teamOf(mine.team) : null;
+    let body;
+    if (host) {
+      body = '<section class="col"><h2 class="display h2">Who\u2019s acting?</h2><div class="grid3">' +
+        members.map((p) => '<button class="who pop' + (ch.actorId === p.id ? ' sel' : '') + '" data-act="pickActor" data-id="' + esc(p.id) + '">' + avatar(p, 'lg') + '<span>' + esc(nameOf(p.id)) + '</span></button>').join('') +
+        '</div><button class="mini pop" style="align-self:center;border-style:dashed;box-shadow:none;background:transparent" data-act="randomActor">' + icon('shuffle', 18, 2.4) + 'Pick for me</button></section>' +
+        '<div class="grow"></div>' +
+        '<div class="col" style="gap:8px"><div class="center small" style="font-size:14px">' + (actor ? esc(nameOf(actor.id)) + ' gets the words on their phone' : 'Tap a bro to act') + '</div>' +
+        '<button class="btn pop" style="box-shadow:5px 5px 0 var(--mint)" data-act="startTurn"' + dis(!actor) + '>Start the clock</button></div>';
+    } else if (actor && actor.id === state.me.id) {
+      body = '<div class="grow"></div><div class="col center" style="gap:16px"><div class="tag" style="font-size:40px;padding:12px 24px;background:var(--yellow);transform:rotate(-3deg)">You\u2019re up!</div>' +
+        '<div class="muted" style="font-size:16px;text-align:center">Get ready to act. The words show on your phone when the host starts the clock.</div></div><div class="grow"></div>';
+    } else {
+      body = '<div class="grow"></div><div class="col center" style="gap:18px">' +
+        '<div style="width:150px;height:150px;border-radius:50%;background:' + team.color + ';color:' + team.ink + ';border:3px solid var(--ink);box-shadow:6px 6px 0 var(--ink);display:flex;align-items:center;justify-content:center">' + icon('hand', 80, 1.8) + '</div>' +
+        '<div class="display" style="font-size:28px;text-align:center">' + (actor ? esc(nameOf(actor.id)) + ' is acting next' : 'Host is picking<br>who acts…') + '</div>' +
+        (myTeam ? '<div class="card flat" style="padding:10px 14px;font-weight:900">You\u2019re on <span style="color:' + (myTeam.ink === '#FFFFFF' ? myTeam.color : '#A3301A') + '">' + esc(myTeam.name) + '</span>. ' + (mine.team === ch.teamTurn ? 'Get ready to guess!' : 'No helping the other team!') + '</div>' : '') +
+        '</div><div class="grow"></div>';
+    }
+    return '<div><h1 class="display h1">' + esc(team.name) + ' ' + (members.length === 1 ? 'is' : 'are') + ' up!</h1><div class="muted" style="font-size:15px">' + plural(ch.hatCount, 'word') + ' in the hat · ' + ch.turnSeconds + ' seconds a turn</div></div>' + body;
+  }
+
+  function charadesCountdown(ch) {
+    const n = Math.max(1, Math.min(3, secondsLeft(ch.countdownEndsAt)));
+    const actor = player(ch.actorId);
+    return '<div class="overlay yellow"><span class="label" style="font-size:18px;letter-spacing:3px">' + esc(actor ? (actor.id === state.me.id ? 'You' : actor.name) : '').toUpperCase() + ' — PHONE UP!</span>' +
+      '<span class="count" data-key="c' + n + '">' + n + '</span></div>';
+  }
+
+  function charadesAct(ch) {
+    const host = state.me.isHost;
+    const isActor = ch.actorId === state.me.id;
+    const left = secondsLeft(ch.endsAt);
+    const total = ch.turnSeconds;
+    const dash = (301.6 * (1 - left / total)).toFixed(1);
+    const urgent = left <= 10 && left > 0;
+    const live = ch.live || { got: 0, skipped: 0, wordNumber: 1 };
+    const points = live.got - live.skipped;
+    const actorName = nameOf(ch.actorId);
+    const mine = player(state.me.id);
+    const f = ui.flash;
+    const top = '<section class="row between">' +
+      '<div class="ring' + (urgent ? ' urgent' : '') + '"><svg width="132" height="132" viewBox="0 0 132 132" role="img" aria-label="' + left + ' seconds left">' +
+        '<circle cx="66" cy="66" r="56" fill="#fff" stroke="#1A1A1A" stroke-width="3"/><circle cx="66" cy="66" r="48" fill="none" stroke="#F0E4BE" stroke-width="14"/>' +
+        '<circle cx="66" cy="66" r="48" fill="none" stroke="' + (left <= 10 ? '#FF5A36' : '#3FD08A') + '" stroke-width="14" stroke-dasharray="301.6" stroke-dashoffset="' + dash + '" transform="rotate(-90 66 66)" style="transition:stroke-dashoffset 1s linear"/></svg>' +
+        '<span class="secs">' + left + '</span></div>' +
+      '<div class="col" style="align-items:flex-end;gap:8px">' +
+        '<div class="points"><span style="font-weight:900;font-size:14px">Points</span><b>' + points + '</b>' +
+          (f ? '<span class="float-pt" data-key="f' + f.n + '" style="background:' + (f.kind === 'plus' ? 'var(--mint)' : 'var(--pink)') + '">' + (f.kind === 'plus' ? '+1' : '−1') + '</span>' : '') +
+        '</div>' +
+        '<div class="row" style="gap:8px;font-weight:900;font-size:14px"><span class="pill" style="background:var(--mint);border-width:2px;padding:2px 10px">✓ ' + live.got + '</span><span class="pill" style="border-width:2px;padding:2px 10px">✗ ' + live.skipped + '</span></div>' +
+      '</div></section>';
+    let body = '';
+    if (isActor || host) {
+      const word = ch.word || '…';
+      if (isActor && !host) {
+        body = '<div class="word-card" data-key="w' + esc(word) + '"><span class="label" style="font-size:14px;letter-spacing:3px">Act out</span>' +
+          '<span class="big-word" style="font-size:' + (word.length > 10 ? 46 : 64) + 'px">' + esc(word.toUpperCase()) + '</span>' +
+          '<span class="pill">No talking. No pointing at things.</span></div>' +
+          '<div class="center" style="font-weight:900">Got it = +1 · Skip = −1. Think before you pass!</div>';
+      } else {
+        body = '<div class="card flat col center" data-key="h' + esc(word) + '" style="gap:4px;animation:flip .35s cubic-bezier(.3,1.4,.6,1)"><span class="label">' + (isActor ? 'You\u2019re acting · you judge too' : esc(actorName) + ' is acting') + '</span><span class="display" style="font-size:36px;line-height:1.05;text-align:center">' + esc(word.toUpperCase()) + '</span></div>' +
+          '<div class="grid2 grow" style="gap:14px">' +
+            '<button class="judge pop" style="background:#fff" data-act="mark" data-result="skip" aria-label="Skip word, minus one point">' + icon('close', 64, 3) + 'Skip<small style="background:var(--pink)">−1 point</small></button>' +
+            '<button class="judge pop" style="background:var(--mint)" data-act="mark" data-result="got" aria-label="Got it, plus one point">' + icon('check', 72, 3) + 'Got it!<small>+1 point</small></button>' +
+          '</div>';
+      }
+    } else {
+      const guessing = mine && mine.team === ch.teamTurn;
+      body = '<div class="guess-card" style="' + (guessing ? '' : 'background:var(--grape);color:var(--ink)') + '"><span class="display" style="font-size:110px;line-height:1">?</span>' +
+        '<span class="display" style="font-size:30px;line-height:1.05">' + (guessing ? 'Watch ' + esc(actorName) + '.<br>Shout your guesses!' : esc(actorName) + ' is acting.<br>No helping!') + '</span>' +
+        '<span style="font-weight:800">Word ' + live.wordNumber + ' of this turn</span></div>';
+    }
+    return top + body;
+  }
+
+  function charadesSummary(ch) {
+    const host = state.me.isHost;
+    const last = ch.lastTurn;
+    const pts = last ? last.log.reduce((n, e) => n + (e.ok ? 1 : -1), 0) : 0;
+    const okCount = last ? last.log.filter((e) => e.ok).length : 0;
+    const nextIdx = (ch.teamTurn + 1) % state.room.teams.length;
+    const next = teamOf(nextIdx);
+    const signed = (pts > 0 ? '+' : pts < 0 ? '−' : '') + Math.abs(pts);
+    const actorName = last ? nameOf(last.actorId) : '';
+    return '<h1 class="display" style="font-size:34px;line-height:1">' + (pts > 0 ? 'Nice one, ' : 'Tough turn, ') + esc(actorName) + '!</h1>' +
+      '<section class="card flat col" style="padding:12px;gap:8px">' +
+        '<div class="row between"><span class="display" style="font-size:20px">This turn</span><span class="small" style="color:var(--muted)">' + (host ? 'Tap a word to fix a wrong call' : '') + '</span></div>' +
+        (last && last.log.length ? last.log.map((e, i) =>
+          '<button class="wrow" data-act="fixCall" data-i="' + i + '" style="background:' + (e.ok ? '#DDF7E9' : '#F2EBDA') + ';cursor:' + (host ? 'pointer' : 'default') + '"' + (host ? '' : ' tabindex="-1"') + '>' + esc(e.word) +
+            '<span class="row" style="gap:6px"><span class="pt" style="background:' + (e.ok ? 'var(--mint)' : 'var(--pink)') + '">' + (e.ok ? '+1' : '−1') + '</span>' +
+            '<span class="avatar" style="width:30px;height:30px;background:#fff">' + icon(e.ok ? 'check' : 'close', 15, 3.5) + '</span></span></button>'
+        ).join('') : '<div class="muted">No words this turn.</div>') +
+        '<div class="row between" style="font-weight:900;font-size:14px;border-top:2px dashed var(--ink);padding-top:8px"><span>' + okCount + ' guessed − ' + (last ? last.log.length - okCount : 0) + ' skipped</span><span>= ' + signed + '</span></div>' +
+        '<div class="small" style="color:var(--muted)">Skipped words cost a point and go back in the hat.</div>' +
+      '</section>' +
+      '<div class="row between card flat" style="padding:8px 14px;background:var(--yellow)"><span style="font-weight:900">Words left in the hat</span><span class="display" style="font-size:28px">' + ch.wordsLeft + '</span></div>' +
+      '<div class="grow"></div>' +
+      (host
+        ? '<div class="row"><button class="btn light pop" style="flex:1;font-size:18px" data-act="endGame">End game</button>' +
+            '<button class="btn pop" style="flex:2;font-size:20px;box-shadow:5px 5px 0 ' + next.color + '" data-act="nextTurn">' + (ch.wordsLeft ? 'Next: ' + esc(next.name) : 'See the winner') + '</button></div>'
+        : '<div class="display center card flat" style="font-size:22px;' + teamStyle(next) + '">' + (ch.wordsLeft ? 'Up next: ' + esc(next.name) : 'Hat\u2019s empty! Winner coming…') + '</div>');
+  }
+
+  function charadesOver(ch) {
+    const teams = state.room.teams;
+    const top = Math.max.apply(null, ch.scores);
+    const winners = teams.filter((t, i) => ch.scores[i] === top);
+    const tie = winners.length > 1;
+    const w = winners[0];
+    const best = ch.best;
+    const host = state.me.isHost;
+    const line = teams.map((t, i) => t.name.split(' ')[0] + ' ' + ch.scores[i]).join(' · ');
+    return '<div class="grow"></div><div class="col center" style="gap:16px">' +
+      '<span class="label rise">' + (tie ? 'We have a' : 'And the winner is') + '</span>' +
+      '<div style="position:relative;margin-top:30px">' +
+        (tie ? '' : crownSvg()) +
+        '<div class="winner" style="' + (tie ? 'background:var(--yellow)' : teamStyle(w)) + '"><b>' + (tie ? 'Tie!' : esc(w.name)) + '</b><div style="font-weight:900;font-size:17px;margin-top:6px">' + esc(line) + '</div></div>' +
+      '</div>' +
+      (!tie ? '<div class="row wrap center rise" style="animation-delay:.4s;gap:8px">' + w.members.map((id) => '<span class="chip" style="box-shadow:none;padding:4px 12px">' + esc(nameOf(id)) + '</span>').join('') + '</div>' : '') +
+      (best && best.points > 0 ? '<div class="pill rise" style="animation-delay:.6s;background:var(--yellow)">MVP: ' + esc(nameOf(best.actorId)) + ' · +' + best.points + ' in one turn</div>' : '') +
+    '</div><div class="grow"></div>' +
+    (host
+      ? '<div class="row"><button class="btn light pop" style="flex:1;font-size:18px" data-act="rematch">Rematch</button><button class="btn pop" style="flex:2;font-size:21px;box-shadow:5px 5px 0 var(--mint)" data-act="toLobbyNow">Back to lobby</button></div>'
+      : '<div class="display center" style="font-size:20px">Host is choosing what\u2019s next…</div>');
+  }
+
+  function crownSvg() {
+    return '<svg class="crown" width="80" height="60" viewBox="0 0 40 30" style="position:absolute;top:-48px;left:50%;margin-left:-40px" aria-hidden="true"><path d="M4 26L2 6l10 8 8-12 8 12 10-8-2 20z" fill="#FFD23F" stroke="#1A1A1A" stroke-width="2.5" stroke-linejoin="round"/></svg>';
+  }
+
+  function charadesScreen() {
+    const ch = state.charades;
+    let body = '';
+    if (ch.step === 'pick') body = charadesPick(ch);
+    else if (ch.step === 'countdown') body = charadesPick(ch) + charadesCountdown(ch);
+    else if (ch.step === 'act') body = charadesAct(ch);
+    else if (ch.step === 'summary') body = charadesSummary(ch);
+    else body = charadesOver(ch);
+    const showStrip = ch.step !== 'over' && ch.step !== 'act';
+    return '<div class="screen">' + offlineBar() + charadesHeader(ch) + (showStrip ? scoreStrip(ch) : '') + body + '</div>';
+  }
+
+  // ---------- 3 of Hearts ----------
+
+  function deckLayout(size) {
+    if (size <= 6) return { cols: 3, fs: 30 };
+    if (size <= 12) return { cols: 4, fs: 24 };
+    if (size <= 20) return { cols: 5, fs: 19 };
+    return { cols: 6, fs: 15 };
+  }
+
+  function deckGrid(he, canDraw) {
+    const lay = deckLayout(he.deckSize);
+    return '<div class="deck" style="--cols:' + lay.cols + ';--card-fs:' + lay.fs + 'px">' + he.cards.map((c) => {
+      if (!c.rank) {
+        return '<button class="pcard back' + (canDraw ? ' can' : '') + '" data-key="b' + c.i + '" data-act="draw" data-i="' + c.i + '" aria-label="Face-down card ' + (c.i + 1) + '"' + dis(!canDraw) + ' style="animation-delay:' + ((c.i % 7) * 0.12) + 's"></button>';
+      }
+      const red = c.suit === 'H' || c.suit === 'D';
+      const win = c.rank === '3' && c.suit === 'H';
+      return '<div class="pcard up' + (red ? ' red' : '') + (win ? ' win' : '') + '" data-key="f' + c.i + '" role="img" aria-label="' + esc(c.rank + ' of ' + { H: 'hearts', D: 'diamonds', C: 'clubs', S: 'spades' }[c.suit] + ', drawn by ' + nameOf(c.by)) + '">' +
+        '<span class="rank">' + esc(c.rank) + '</span><span class="suit">' + SUIT[c.suit] + '</span>' +
+        '<span class="by">' + esc(nameOf(c.by)) + '</span></div>';
+    }).join('') + '</div>';
+  }
+
+  function heartsScreen() {
+    const he = state.hearts;
+    const host = state.me.isHost;
+    const wins = state.room.heartsWins;
+    const header = '<div class="row between">' + gameTag('hearts', '3 of Hearts · Round ' + he.round) + '<div class="row" style="gap:8px">' + lobbyButton() + muteButton() + '</div></div>';
+    if (he.step === 'done') {
+      const w = player(he.winnerId);
+      const me = he.winnerId === state.me.id;
+      const tally = state.room.players
+        .filter((p) => wins[p.id])
+        .sort((a, b) => wins[b.id] - wins[a.id])
+        .map((p) => '<span class="chip" style="box-shadow:none">' + avatar(p) + '<span class="name">' + esc(nameOf(p.id)) + '</span><b class="display" style="font-size:18px;margin-left:4px">' + wins[p.id] + '</b></span>')
+        .join('');
+      return '<div class="screen">' + offlineBar() + header +
+        '<div class="col center" style="gap:14px;padding-top:8px">' +
+          '<span class="label rise">' + (me ? 'Look at you!' : 'We have a winner') + '</span>' +
+          '<div style="position:relative;margin-top:34px">' + crownSvg() +
+            '<div class="big-heart-card"><span class="c tl">3<br>' + SUIT.H + '</span><span class="mid">' + SUIT.H + '</span><span class="c br">3<br>' + SUIT.H + '</span></div>' +
+          '</div>' +
+          '<div class="display rise" style="font-size:32px;text-align:center;animation-delay:.3s">' + esc(me ? 'You drew' : (w ? w.name : 'Someone') + ' drew') + '<br>the 3 of Hearts!</div>' +
+          '<div class="muted rise" style="animation-delay:.4s">Found on card ' + he.drawn + ' of ' + he.deckSize + '</div>' +
+        '</div>' +
+        (tally ? '<section class="card flat col" style="padding:12px"><div style="font-weight:900;font-size:14px">Tonight\u2019s wins</div><div class="wins">' + tally + '</div></section>' : '') +
+        '<div class="grow"></div>' +
+        (host
+          ? '<div class="row"><button class="btn light pop" style="flex:1;font-size:18px" data-act="toLobbyNow">Lobby</button><button class="btn pop" style="flex:2;font-size:22px;box-shadow:5px 5px 0 var(--pink)" data-act="heartsAgain">Deal again</button></div>'
+          : '<div class="display center" style="font-size:20px">Host is dealing again…</div>') +
+      '</div>';
+    }
+    const cur = player(he.current);
+    const mine = he.current === state.me.id;
+    const idx = he.order.indexOf(he.current);
+    const banner = mine
+      ? '<div class="turn-banner mine" data-key="mine' + he.drawn + '">' + icon('hand', 30, 2.2) + 'Your turn! Pick a card</div>'
+      : '<div class="turn-banner theirs">' + (cur ? avatar(cur) + esc(cur.name) + ' is drawing…' : 'Waiting…') + '</div>';
+    return '<div class="screen">' + offlineBar() + header +
+      '<div><h1 class="display h1">Find the 3<span style="color:var(--heart)">' + SUIT.H + '</span></h1><div class="muted" style="font-size:15px">Flip one card on your turn. Whoever finds the 3 of hearts wins.</div></div>' +
+      banner +
+      '<div class="row wrap" style="gap:8px">' + he.order.map((id, i) => {
+        const p = player(id);
+        return '<span class="spk' + (i === idx ? ' now' : '') + '">' + avatar(p) + esc(nameOf(id)) + '</span>';
+      }).join('') + '</div>' +
+      (!he.playing ? '<div class="card dashed center" style="font-weight:900">You joined mid-round. You\u2019re in from the next deal.</div>' : '') +
+      deckGrid(he, mine) +
+      '<div class="center small">' + he.drawn + ' of ' + he.deckSize + ' cards flipped</div>' +
+      '<div class="grow"></div>' +
+      (host && !mine && cur ? '<button class="mini pop" style="align-self:center" data-act="skipDrawer">Skip ' + esc(cur.name) + '\u2019s turn</button>' : '') +
+    '</div>';
+  }
+
+  // ---------- Guess Who ----------
+
+  function personPic(person, holder, big) {
+    if (person && person.hasImage) return '<img src="' + esc(imgUrl(person.id)) + '" alt="' + esc(person.name || 'Photo') + '">';
+    const letter = person && person.name ? person.name.charAt(0).toUpperCase() : '?';
+    return '<span class="initial" style="' + (big ? 'font-size:72px;' : '') + '">' + esc(letter) + '</span>';
+  }
+
+  function whoamiScreen() {
+    const wa = state.whoami;
+    const host = state.me.isHost;
+    const total = wa.others.length + (wa.playing ? 1 : 0);
+    const solvedCount = wa.solved.length;
+    const header = '<div class="row between">' + gameTag('whoami', 'Guess Who · Round ' + wa.round) + '<div class="row" style="gap:8px">' + lobbyButton() + muteButton() + '</div></div>';
+    let meCard = '';
+    if (!wa.playing) {
+      meCard = '<div class="card dashed center" style="font-weight:900">You joined mid-round. You\u2019ll get someone next round. Help the others guess!</div>';
+    } else if (wa.me.hidden) {
+      const sure = ui.confirm === 'gotit';
+      meCard = '<section class="me-card">' +
+        '<div class="mystery"><span>?</span></div>' +
+        '<div class="info"><div class="display" style="font-size:26px">Who am I?</div>' +
+          '<div class="muted" style="font-size:13px">Everyone can see it but you. On your turn, ask a yes or no question.</div>' +
+          '<button class="mini pop' + (sure ? ' yellow' : '') + '" style="align-self:flex-start" data-act="gotIt">' + (sure ? 'Sure? Tap to reveal' : icon('check', 18, 3) + 'I guessed it!') + '</button>' +
+        '</div></section>';
+    } else {
+      const me = wa.me;
+      const mine = player(state.me.id);
+      meCard = '<section class="me-card">' +
+        '<div class="known" style="background:' + esc(mine ? mine.color : '#FFD23F') + '">' + personPic(me, mine, true) + '</div>' +
+        '<div class="info"><span class="label">' + (wa.solved.includes(state.me.id) ? 'You got it! You are' : 'You were') + '</span>' +
+          '<div class="display" style="font-size:30px;line-height:1.05;overflow-wrap:anywhere">' + esc(me.name || 'This one!') + '</div>' +
+          (wa.solved.includes(state.me.id) ? '<span class="pill" style="align-self:flex-start;background:var(--mint)">' + icon('check', 14, 3.5) + ' Guessed</span>' : '') +
+        '</div></section>';
+    }
+    const tiles = wa.others.map((o) => {
+      const p = player(o.playerId);
+      const solved = wa.solved.includes(o.playerId);
+      return '<div class="person" data-key="' + esc(o.playerId + ':' + (o.person ? o.person.id : '')) + '">' +
+        '<div class="pic" style="background:' + esc(p ? p.color : '#fff') + '">' + personPic(o.person, p) + '</div>' +
+        (solved ? '<span class="got">' + icon('check', 12, 3.5) + ' got it</span>' : '') +
+        (o.addedByMe ? '<span class="mine">you added</span>' : '') +
+        '<div class="pname">' + esc(o.person && o.person.name ? o.person.name : 'Photo only') + '</div>' +
+        '<div class="holder">' + avatar(p) + '<span>' + esc(p ? p.name : 'Someone') + '\u2019s forehead</span></div>' +
+      '</div>';
+    }).join('');
+    const sureAll = ui.confirm === 'revealAll';
+    return '<div class="screen">' + offlineBar() + header +
+      meCard +
+      '<div class="row between"><h2 class="display h2">Everyone else</h2><span style="font-weight:900;font-size:14px">' + solvedCount + ' of ' + total + ' guessed</span></div>' +
+      (tiles ? '<div class="people-grid">' + tiles + '</div>' : '<div class="muted">No one else is playing this round.</div>') +
+      '<div class="grow"></div>' +
+      (host
+        ? '<div class="row"><button class="btn light pop" style="flex:1;font-size:17px' + (sureAll ? ';background:var(--yellow)' : '') + '" data-act="revealAll"' + dis(wa.revealAll) + '>' + (wa.revealAll ? 'Revealed' : sureAll ? 'Sure? Tap again' : 'Reveal all') + '</button>' +
+            '<button class="btn pop" style="flex:2;font-size:21px;box-shadow:5px 5px 0 var(--grape)" data-act="whoAgain">New round</button></div>'
+        : '<div class="center muted">The guessing happens out loud. The host starts a new round.</div>') +
+    '</div>';
+  }
+
+  // ---------- render ----------
+
+  function screenHtml() {
+    if (!session) return ui.screen === 'name' ? nameScreen() : homeScreen();
+    if (!state) return loadingScreen();
+    const stage = state.room.stage;
+    if (stage === 'imposter' && state.imposter) return imposterScreen();
+    if (stage === 'charades' && state.charades) return charadesScreen();
+    if (stage === 'hearts' && state.hearts) return heartsScreen();
+    if (stage === 'whoami' && state.whoami) return whoamiScreen();
+    if (ui.teamsOpen && state.me.isHost && state.room.game === 'charades') return teamsScreen();
+    return lobbyScreen();
+  }
+
+  function render() {
+    const html = screenHtml() + (ui.toast ? '<div class="toast" role="status" data-key="t' + ui.toast.id + '">' + esc(ui.toast.text) + '</div>' : '');
+    const next = document.createElement('div');
+    next.innerHTML = html;
+    morphChildren(root, next);
+  }
+
+  // A tiny DOM patcher: keeps focus, typed text and running animations between updates.
+  function sameNode(a, b) {
+    if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) return false;
+    if (a.nodeType === 1) {
+      const ka = a.getAttribute('data-key');
+      const kb = b.getAttribute('data-key');
+      if (ka !== kb) return false;
+    }
+    return true;
+  }
+  function morph(from, to) {
+    for (const attr of Array.from(from.attributes)) if (!to.hasAttribute(attr.name)) from.removeAttribute(attr.name);
+    for (const attr of Array.from(to.attributes)) if (from.getAttribute(attr.name) !== attr.value) from.setAttribute(attr.name, attr.value);
+    if (from.nodeName === 'INPUT') {
+      if (from.type !== 'file') {
+        const want = to.getAttribute('value') || '';
+        if (from.value !== want) from.value = want;
+      }
+      from.disabled = to.hasAttribute('disabled');
+      return;
+    }
+    if (from.nodeName === 'BUTTON') from.disabled = to.hasAttribute('disabled');
+    morphChildren(from, to);
+  }
+  function morphChildren(from, to) {
+    const oldKids = Array.from(from.childNodes);
+    const newKids = Array.from(to.childNodes);
+    newKids.forEach((n, i) => {
+      const o = oldKids[i];
+      if (!o) from.appendChild(n);
+      else if (!sameNode(o, n)) from.replaceChild(n, o);
+      else if (o.nodeType === 3 || o.nodeType === 8) {
+        if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue;
+      } else morph(o, n);
+    });
+    for (let i = newKids.length; i < oldKids.length; i++) from.removeChild(oldKids[i]);
+  }
+
+  // Shrinks a photo on the phone before upload, so it travels fast.
+  function shrinkImage(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        const max = 360;
+        const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(url);
+        resolve(canvas.toDataURL('image/jpeg', 0.82));
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error('That file isn\u2019t a picture we can use'));
+      };
+      img.src = url;
+    });
+  }
+
+  // ---------- actions from taps ----------
+
+  const actions = {
+    async goJoin() {
+      if (ui.code.length !== 4 || ui.busy) return;
+      ui.busy = true;
+      render();
+      try {
+        const info = await api('GET', '/api/rooms/' + ui.code);
+        if (!info.exists) toast('No room with that code. Check with the host!');
+        else if (info.full) toast('That room is full (12 bros max)');
+        else {
+          ui.mode = 'join';
+          ui.screen = 'name';
+          focusSoon('name');
+        }
+      } catch (e) {
+        toast(e.message);
+      }
+      ui.busy = false;
+      render();
+    },
+    create() {
+      ui.mode = 'create';
+      ui.screen = 'name';
+      render();
+      focusSoon('name');
+    },
+    home() {
+      ui.screen = 'home';
+      render();
+    },
+    vibe(el) {
+      ui.vibe = Number(el.dataset.v) || 0;
+      render();
+    },
+    async submitName() {
+      const name = ui.name.trim();
+      if (!name || ui.busy) return;
+      ui.busy = true;
+      render();
+      try {
+        const body = { name, vibe: ui.vibe };
+        const data = ui.mode === 'create'
+          ? await api('POST', '/api/rooms', body)
+          : await api('POST', '/api/rooms/' + ui.code + '/join', body);
+        saveSession({ code: data.code, token: data.token, playerId: data.playerId });
+        try { localStorage.setItem('bros.profile', JSON.stringify({ name, vibe: ui.vibe })); } catch (e) { /* ignore */ }
+        history.replaceState(null, '', '/r/' + data.code);
+        state = null;
+        connect();
+      } catch (e) {
+        toast(e.message);
+      }
+      ui.busy = false;
+      render();
+    },
+    async leave() {
+      if (!confirmTap('leave')) return;
+      await send('leave');
+      dropSession('You left the room');
+    },
+    async invite() {
+      const url = location.origin + '/r/' + state.room.code;
+      const text = 'Join my Bros room! Code: ' + state.room.code;
+      try {
+        if (navigator.share) {
+          await navigator.share({ title: 'Bros', text, url });
+          return;
+        }
+        await navigator.clipboard.writeText(url);
+        toast('Invite link copied!');
+      } catch (e) {
+        if (e && e.name === 'AbortError') return;
+        toast('Room code: ' + state.room.code);
+      }
+    },
+    setGame(el) { send('setGame', { game: el.dataset.game }); },
+    imposters(el) { send('setImposters', { count: state.room.settings.imposters + Number(el.dataset.d) }); },
+    seconds(el) { send('setTurnSeconds', { seconds: Number(el.dataset.s) }); },
+    deck(el) { send('setDeck', { deck: el.dataset.deck }); },
+    addWord() {
+      const text = ui.word.trim();
+      if (!text) return;
+      ui.word = '';
+      render();
+      send('addWord', { text });
+      focusSoon('word');
+    },
+    removeWord(el) { send('removeWord', { wordId: el.dataset.id }); },
+    async addPerson() {
+      const name = ui.person.trim();
+      const image = ui.personImage;
+      if ((!name && !image) || ui.sending) return;
+      ui.sending = true;
+      render();
+      const ok = await send('addPerson', { name, image });
+      ui.sending = false;
+      if (ok) {
+        ui.person = '';
+        ui.personImage = null;
+      }
+      render();
+    },
+    removePerson(el) { send('removePerson', { personId: el.dataset.id }); },
+    kickToggle(el) {
+      ui.kickId = ui.kickId === el.dataset.id ? null : el.dataset.id;
+      render();
+    },
+    kick(el) {
+      ui.kickId = null;
+      send('kick', { playerId: el.dataset.id });
+    },
+    start() { send('start'); },
+    openTeams() {
+      ui.teamsOpen = true;
+      ui.sel = null;
+      render();
+      window.scrollTo(0, 0);
+    },
+    closeTeams() {
+      ui.teamsOpen = false;
+      ui.sel = null;
+      render();
+      window.scrollTo(0, 0);
+    },
+    teamCount(el) {
+      Sound.play('pop');
+      ui.sel = null;
+      send('setTeamCount', { count: state.room.teams.length + Number(el.dataset.d) });
+    },
+    shuffleTeams() {
+      Sound.play('shuffle');
+      ui.sel = null;
+      send('shuffleTeams');
+    },
+    selectBro(el) {
+      Sound.play('pop');
+      ui.sel = ui.sel === el.dataset.id ? null : el.dataset.id;
+      render();
+    },
+    moveTo(el) {
+      const id = ui.sel;
+      if (!id) return;
+      Sound.play('move');
+      ui.sel = null;
+      render();
+      send('assignTeam', { playerId: id, team: Number(el.dataset.team) });
+    },
+    mute() {
+      Sound.setMuted(!Sound.isMuted());
+      if (!Sound.isMuted()) Sound.play('pop');
+      render();
+    },
+    toLobby() {
+      if (!confirmTap('lobby')) return;
+      send('toLobby');
+    },
+    toLobbyNow() { send('toLobby'); },
+
+    // Imposter
+    ready() { send('ready'); },
+    startTalk() { send('startTalk'); },
+    nextSpeaker() { send('nextSpeaker'); },
+    talkTimer() { send('talkTimer'); },
+    reveal() { send('reveal'); },
+    verdict(el) { send('verdict', { result: el.dataset.result }); },
+    newRound() { send('newRound'); },
+
+    // Charades
+    pickActor(el) {
+      Sound.play('pop');
+      send('pickActor', { playerId: el.dataset.id });
+    },
+    randomActor() {
+      const team = teamOf(state.charades.teamTurn);
+      if (!team.members.length) return;
+      Sound.play('shuffle');
+      send('pickActor', { playerId: team.members[Math.floor(Math.random() * team.members.length)] });
+    },
+    startTurn() { send('startTurn'); },
+    mark(el) { send('mark', { result: el.dataset.result }); },
+    fixCall(el) {
+      if (!state.me.isHost) return;
+      send('fixCall', { index: Number(el.dataset.i) });
+    },
+    nextTurn() { send('nextTurn'); },
+    endGame() { send('endGame'); },
+    rematch() { send('rematch'); },
+
+    // 3 of Hearts
+    draw(el) { send('draw', { index: Number(el.dataset.i) }); },
+    skipDrawer() { send('skipDrawer'); },
+    heartsAgain() { send('heartsAgain'); },
+
+    // Guess Who
+    gotIt() {
+      if (!confirmTap('gotit')) return;
+      send('gotIt');
+    },
+    revealAll() {
+      if (!confirmTap('revealAll')) return;
+      send('revealAll');
+    },
+    whoAgain() { send('whoAgain'); },
+  };
+
+  function focusSoon(id) {
+    setTimeout(() => {
+      const el = document.getElementById(id);
+      if (el && !el.disabled) el.focus();
+    }, 60);
+  }
+
+  root.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-act]');
+    if (!el || el.disabled || !root.contains(el)) return;
+    Sound.unlock();
+    const fn = actions[el.dataset.act];
+    if (fn) fn(el, e);
+  });
+
+  root.addEventListener('input', (e) => {
+    const el = e.target;
+    const model = el.dataset && el.dataset.model;
+    if (!model) return;
+    let value = el.value;
+    if (model === 'code') {
+      value = value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+      if (el.value !== value) el.value = value;
+    }
+    ui[model] = value;
+    render();
+  });
+
+  root.addEventListener('change', async (e) => {
+    const el = e.target;
+    if (!el.dataset || el.dataset.file !== 'photo' || !el.files || !el.files[0]) return;
+    const file = el.files[0];
+    el.value = '';
+    try {
+      ui.personImage = await shrinkImage(file);
+      render();
+      focusSoon('person');
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+
+  root.addEventListener('keydown', (e) => {
+    const el = e.target;
+    if (e.key === 'Enter' && el.dataset && el.dataset.enter) {
+      e.preventDefault();
+      const fn = actions[el.dataset.enter];
+      if (fn) fn(el, e);
+    }
+    if ((e.key === ' ' || e.key === 'Enter') && el.hasAttribute && el.hasAttribute('data-peek') && !e.repeat) {
+      e.preventDefault();
+      startPeek();
+    }
+  });
+  root.addEventListener('keyup', (e) => {
+    if (e.target.hasAttribute && e.target.hasAttribute('data-peek')) stopPeek();
+  });
+
+  // Hold to peek (Imposter)
+  function startPeek() {
+    if (!state || !state.imposter || !state.imposter.playing) return;
+    if (!ui.peeking) {
+      ui.peeking = true;
+      render();
+    }
+    if (!state.imposter.seen.includes(state.me.id)) send('peek');
+  }
+  function stopPeek() {
+    if (ui.peeking) {
+      ui.peeking = false;
+      render();
+    }
+  }
+  root.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('[data-peek]')) {
+      e.preventDefault();
+      startPeek();
+    }
+  });
+  window.addEventListener('pointerup', stopPeek);
+  window.addEventListener('pointercancel', stopPeek);
+  window.addEventListener('blur', stopPeek);
+  root.addEventListener('contextmenu', (e) => {
+    if (e.target.closest('[data-peek]')) e.preventDefault();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopPeek();
+  });
+
+  // Clock: redraw timers and play countdown sounds (Charades only).
+  setInterval(() => {
+    if (!state) return;
+    const ch = state.charades;
+    const im = state.imposter;
+    let active = false;
+    if (ch && ch.step === 'countdown' && ch.countdownEndsAt) {
+      active = true;
+      const s = secondsLeft(ch.countdownEndsAt);
+      const key = 'cd' + s;
+      if (s > 0 && lastSecond !== key) {
+        lastSecond = key;
+        Sound.play('beep');
+      }
+    } else if (ch && ch.step === 'act' && ch.endsAt) {
+      active = true;
+      const s = secondsLeft(ch.endsAt);
+      const key = 'act' + s;
+      if (s > 0 && s <= 10 && lastSecond !== key) {
+        lastSecond = key;
+        Sound.play('tick');
+      }
+    } else if (im && im.step === 'talk' && im.timer.running) {
+      active = true;
+    }
+    if (active) render();
+  }, 250);
+
+  // ---------- start ----------
+
+  try {
+    const profile = JSON.parse(localStorage.getItem('bros.profile') || 'null');
+    if (profile) {
+      ui.name = profile.name || '';
+      ui.vibe = profile.vibe || 0;
+    }
+  } catch (e) { /* ignore */ }
+
+  const link = location.pathname.match(/^\/r\/([A-Za-z]{4})\/?$/);
+  if (link) {
+    const code = link[1].toUpperCase();
+    if (session && session.code !== code) saveSession(null);
+    ui.code = code;
+    if (!session) history.replaceState(null, '', '/');
+  }
+  if (session) {
+    history.replaceState(null, '', '/r/' + session.code);
+    connect();
+  }
+  render();
+  if (link && !session) actions.goJoin();
+})();

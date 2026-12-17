@@ -1,0 +1,72 @@
+# Bros
+
+Live party games for a group. Everyone plays from their own phone: the host creates a room, friends join with a 4-letter code, and the host picks the game.
+
+Games:
+- **Imposter**: everyone gets the same secret word except the imposter(s), who only get a category hint. Hold the card to peek, talk it out in speaking order, then the host reveals who it was. No sound, so no phone gives the imposter away.
+- **Charades**: players drop words in the hat, the host sets the teams and picks who acts. The actor and the host see the word; the host taps Got it (+1) or Skip (−1). Skipped words go back in the hat. Game sounds included, with a mute button.
+- **3 of Hearts**: a deck of face-down cards. Players take turns flipping one; whoever flips the 3 of hearts wins. The host picks the deck: one card per player (someone wins in a single round) or the full 52. Wins are tallied for the night.
+- **Guess Who**: everyone adds people to a pool (a name, a photo, or both). Each player is given a different person from the pool, never one they added. Every phone shows everyone else's person but hides your own. The guessing happens out loud; tap "I guessed it!" to see yours. The host can reveal everyone or deal a new round.
+
+## Run it
+
+Needs Node.js 18 or newer. There are no dependencies to install.
+
+```bash
+npm start            # http://localhost:3000
+PORT=8080 npm start  # any port
+npm test             # game rules + a full night of all four games over HTTP
+```
+
+To play on phones on the same Wi-Fi, open `http://<your-computer's-IP>:3000` on each phone.
+
+## Deploy
+
+**Render (free):** this repo includes `render.yaml`. Push it to GitHub, then open `https://render.com/deploy?repo=<your GitHub repo URL>` (or in Render: New → Blueprint → pick the repo) and click Apply. Render gives you a link like `https://bros-xxxx.onrender.com` to share. On the free plan the app sleeps after 15 minutes with nobody on it; the first visit after that takes about a minute to wake up, and any open rooms are gone.
+
+It's a single Node process, so any host that runs `npm start` works (Render, Railway, Fly.io, a small VPS). Keep in mind:
+
+- **Run one instance.** Rooms (and Guess Who photos) live in the server's memory, so every phone in a room must reach the same process. A restart closes all open rooms.
+- **Allow streaming responses.** Live updates use Server-Sent Events on `/api/rooms/:code/events`. Behind nginx, turn off buffering for that path (the server already sends `X-Accel-Buffering: no`).
+- **Use HTTPS** in production so the invite button's share sheet and copy-to-clipboard work on phones.
+- Health check: `GET /healthz`.
+
+## How it works
+
+```
+server/
+  index.js   HTTP server: static files, JSON API, live updates (SSE), Guess Who photos
+  rooms.js   rooms, players, rules for all four games, what each phone may see
+  words.js   Imposter word bank (category → words)
+public/
+  index.html, styles.css   Sticker Pop design
+  app.js     all screens; re-renders from the server's state
+  sound.js   game sounds made with Web Audio (no audio files); never used in Imposter
+test/
+  rooms.test.js    game rules
+  server.test.js   four simulated phones play all four games over HTTP
+```
+
+- The server is the source of truth. Phones send actions (`POST /api/rooms/:code/actions`) and get their own personal view of the room pushed back. Secrets never leave the server for players who shouldn't see them: the imposter never receives the word, Charades guessers never get the word, face-down cards carry no rank or suit, and in Guess Who your own person (name and photo) is never sent to your phone until you guess it or the host reveals.
+- Guess Who photos are shrunk on the phone (max 360px JPEG) before upload, kept in memory with the room, and served from `/api/rooms/:code/images/:id?token=` only to phones allowed to see them.
+- Timers (the 3-2-1, the turn clock, the discussion timer) run on the server, and phones correct for clock differences.
+- Each phone keeps its seat in `localStorage`, so a refresh or a dropped connection rejoins the same room automatically.
+- Invite links look like `/r/ABCD` and open straight to the name tag for that room.
+
+### API
+
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| POST | `/api/rooms` | `{ name, vibe }` | Creates a room; the caller is the host. Returns `{ code, token, playerId }`. |
+| GET | `/api/rooms/:code` | | `{ exists, players, full, ... }` |
+| POST | `/api/rooms/:code/join` | `{ name, vibe }` | Returns `{ code, token, playerId }`. |
+| GET | `/api/rooms/:code/events?token=` | | SSE stream of `state` events for this player. |
+| POST | `/api/rooms/:code/actions` | `{ token, type, ... }` | See `HANDLERS` in `server/rooms.js` for every action. |
+| GET | `/api/rooms/:code/images/:id?token=` | | A Guess Who photo, if this player may see it. |
+
+## Limits and next steps
+
+- 12 players per room; 5 Charades words and 5 Guess Who people per player; 1–3 imposters; 2–4 teams.
+- Rooms are in memory and close after 6 hours with nobody connected.
+- Fonts load from Google Fonts. Self-host them if you want the app to work fully offline.
+- Ideas: on-phone voting for Imposter, renaming teams, more word packs (including Hebrew), and persisting rooms in Redis so you can run more than one server.

@@ -1,0 +1,14 @@
+# Render Blueprint: one free web service running `npm start`.
+# Rooms live in memory, so keep it to a single instance.
+services:
+  - type: web
+    name: bros
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"

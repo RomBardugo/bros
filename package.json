@@ -1,0 +1,14 @@
+{
+  "name": "bros",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Bros: live party games (Imposter, Charades, 3 of Hearts, Guess Who) played from everyone's phone with a room code.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "UNLICENSED"
+}
