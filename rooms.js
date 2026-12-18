@@ -1,12 +1,15 @@
 'use strict';
 
 const crypto = require('crypto');
-const { ALL_WORDS } = require('./words');
+const { ALL_WORDS, CHARADES_WORDS } = require('./words');
 
 const MAX_PLAYERS = 12;
 const MAX_NAME = 14;
 const MAX_WORD = 30;
 const MAX_PERSON = 24;
+const MAX_NOTE = 80;
+const MAX_NOTES = 40;
+const NOTE_ANSWERS = ['yes', 'no', 'maybe'];
 const WORDS_PER_PLAYER = 5;
 const PEOPLE_PER_PLAYER = 5;
 const MAX_IMAGE_BYTES = 250 * 1024;
@@ -150,7 +153,7 @@ function createStore(opts = {}) {
       hostId: null,
       game: 'imposter',
       stage: 'lobby',
-      settings: { imposters: 1, teamCount: 2, turnSeconds: 60, deck: 'perPlayer' },
+      settings: { imposters: 1, teamCount: 2, turnSeconds: 60, deck: 'full', decks: 1, table: 'messy' },
       players: [],
       imposter: null,
       imposterScore: { crew: 0, imposters: 0 },
@@ -249,10 +252,13 @@ function createStore(opts = {}) {
     if (im) {
       im.participants = im.participants.filter((id) => id !== playerId);
       im.order = im.order.filter((id) => id !== playerId);
-      im.ready = im.ready.filter((id) => id !== playerId);
       im.seen = im.seen.filter((id) => id !== playerId);
+      im.alive = im.alive.filter((id) => id !== playerId);
+      delete im.votes[playerId];
+      for (const voter of Object.keys(im.votes)) if (im.votes[voter] === playerId) delete im.votes[voter];
       if (im.turn >= im.order.length) im.turn = 0;
       maybeStartTalk(room);
+      if (!checkImposterEnd(room)) maybeCountVotes(room);
     }
     const ch = room.charades;
     if (ch && ch.actorId === playerId) {
@@ -264,6 +270,7 @@ function createStore(opts = {}) {
         ch.actorId = null;
       } else if (ch.step === 'pick') ch.actorId = null;
     }
+    if (ch && ch.step === 'pick' && !ch.actorId) ch.actorId = nextActor(room);
     const he = room.hearts;
     if (he) {
       const current = currentDrawer(he);
@@ -276,7 +283,9 @@ function createStore(opts = {}) {
     const wa = room.whoami;
     if (wa) {
       delete wa.assign[playerId];
+      delete wa.notes[playerId];
       wa.solved = wa.solved.filter((id) => id !== playerId);
+      checkWhoDone(room);
     }
   }
 
@@ -314,18 +323,78 @@ function createStore(opts = {}) {
       word: secret.word,
       category: secret.category,
       seen: [],
-      ready: [],
       order,
       turn: 0,
       timer: { running: false, endsAt: null, remainingMs: TALK_MS },
-      verdict: null,
+      alive: ids.slice(), // still in the game
+      out: [], // { id, wasImposter } in the order they were voted out
+      votes: {}, // voterId -> targetId, secret until everyone voted
+      result: null, // last vote: { outId, wasImposter, tie, tally }
+      winner: null, // 'crew' | 'imposters'
+      voteRound: 0,
     };
   }
 
+  // The talk starts by itself once every player has peeked at their card.
   function maybeStartTalk(room) {
     const im = room.imposter;
     if (!im || im.step !== 'cards') return;
-    if (im.participants.length && im.participants.every((id) => im.ready.includes(id))) im.step = 'talk';
+    if (im.participants.length && im.participants.every((id) => im.seen.includes(id))) im.step = 'talk';
+  }
+
+  function resetTalk(room) {
+    const im = room.imposter;
+    stopTimer(room, 'talk');
+    im.timer = { running: false, endsAt: null, remainingMs: TALK_MS };
+    im.order = im.order.filter((id) => im.alive.includes(id));
+    im.turn = 0;
+  }
+
+  // Imposters win once they are as many as the crew left; the crew wins when every imposter is out.
+  function checkImposterEnd(room) {
+    const im = room.imposter;
+    if (!im || im.winner) return false;
+    const impsAlive = im.alive.filter((id) => im.imposters.includes(id)).length;
+    const crewAlive = im.alive.length - impsAlive;
+    let winner = null;
+    if (impsAlive === 0) winner = 'crew';
+    else if (impsAlive >= crewAlive) winner = 'imposters';
+    if (!winner) return false;
+    im.winner = winner;
+    im.step = 'over';
+    stopTimer(room, 'talk');
+    im.timer.running = false;
+    im.timer.endsAt = null;
+    if (winner === 'crew') room.imposterScore.crew += 1;
+    else room.imposterScore.imposters += 1;
+    return true;
+  }
+
+  function maybeCountVotes(room) {
+    const im = room.imposter;
+    if (!im || im.step !== 'vote') return;
+    if (!im.alive.length || !im.alive.every((id) => im.votes[id])) return;
+    const counts = {};
+    for (const voter of im.alive) {
+      const target = im.votes[voter];
+      if (im.alive.includes(target)) counts[target] = (counts[target] || 0) + 1;
+    }
+    const tally = Object.keys(counts).map((id) => ({ id, n: counts[id] })).sort((a, b) => b.n - a.n);
+    const top = tally.length ? tally[0].n : 0;
+    const leaders = tally.filter((t) => t.n === top);
+    im.votes = {};
+    if (leaders.length !== 1) {
+      im.result = { outId: null, wasImposter: false, tie: true, tally };
+      im.step = 'result';
+      return;
+    }
+    const outId = leaders[0].id;
+    const wasImposter = im.imposters.includes(outId);
+    im.alive = im.alive.filter((id) => id !== outId);
+    im.out.push({ id: outId, wasImposter });
+    im.result = { outId, wasImposter, tie: false, tally };
+    im.step = 'result';
+    checkImposterEnd(room);
   }
 
   function requireImposter(room, step) {
@@ -337,30 +406,42 @@ function createStore(opts = {}) {
 
   // ---------- Charades ----------
 
+  // Every word the crew added, topped up with easy words so there are at least
+  // 5 per player, and every team has enough words it didn't write itself.
   function charadesWords(room) {
     const all = [];
     for (const p of room.players) for (const w of p.words) all.push({ id: w.id, text: w.text, by: p.id });
+    const teamOf = new Map(room.players.map((p) => [p.id, p.team]));
+    const teams = [];
+    for (let t = 0; t < room.settings.teamCount; t++) teams.push(room.players.filter((p) => p.team === t).length);
+    const eligible = (t) => all.filter((w) => w.by == null || teamOf.get(w.by) !== t).length;
+    const short = () => all.length < WORDS_PER_PLAYER * room.players.length || teams.some((size, t) => eligible(t) < WORDS_PER_PLAYER * Math.max(1, size));
+    const taken = new Set(all.map((w) => w.text.toLowerCase()));
+    const extra = shuffle(CHARADES_WORDS.filter((w) => !taken.has(w.toLowerCase())));
+    while (short() && extra.length) all.push({ id: newId(), text: extra.pop(), by: null });
     return all;
   }
 
-  function usedIds(ch) {
-    const used = new Set();
-    for (const turn of ch.history) for (const entry of turn.log) if (entry.ok) used.add(entry.wordId);
-    return used;
-  }
-
-  function hat(ch) {
-    const used = usedIds(ch);
-    const live = ch.current;
-    if (live) for (const entry of live.log) if (entry.ok) used.add(entry.wordId);
-    const skipped = new Set(live ? live.log.filter((e) => !e.ok).map((e) => e.wordId) : []);
-    return ch.words.filter((w) => !used.has(w.id) && !skipped.has(w.id) && (!live || w.id !== live.wordId));
+  // Words this team may get: not used yet (guessed or skipped), and not written by anyone on it.
+  function hat(room, team) {
+    const ch = room.charades;
+    const t = team == null ? ch.teamTurn : team;
+    const mates = new Set(room.players.filter((p) => p.team === t).map((p) => p.id));
+    const live = ch.current && ch.current.wordId;
+    return ch.words.filter((w) => !ch.used.has(w.id) && w.id !== live && !(w.by && mates.has(w.by)));
   }
 
   function wordsLeft(ch) {
-    const used = usedIds(ch);
-    if (ch.current) for (const entry of ch.current.log) if (entry.ok) used.add(entry.wordId);
-    return ch.words.filter((w) => !used.has(w.id)).length;
+    return ch.words.filter((w) => !ch.used.has(w.id)).length;
+  }
+
+  // Actors take turns in order inside each team.
+  function nextActor(room) {
+    const ch = room.charades;
+    const members = room.players.filter((p) => p.team === ch.teamTurn).map((p) => p.id);
+    if (!members.length) return null;
+    const i = ch.rotation[ch.teamTurn] || 0;
+    return members[i % members.length];
   }
 
   function scores(room) {
@@ -388,16 +469,19 @@ function createStore(opts = {}) {
       teamTurn: 0,
       actorId: null,
       words,
+      used: new Set(),
+      rotation: {},
       history: [],
       current: null,
       countdownEndsAt: null,
       endsAt: null,
     };
+    room.charades.actorId = nextActor(room);
   }
 
   function drawWord(room) {
     const ch = room.charades;
-    const pool = hat(ch);
+    const pool = hat(room);
     if (!pool.length) {
       endTurn(room);
       return;
@@ -423,6 +507,7 @@ function createStore(opts = {}) {
     if (!ch || ch.step !== 'act') return;
     stopTimer(room, 'turn');
     ch.history.push({ team: ch.teamTurn, actorId: ch.actorId, log: ch.current ? ch.current.log : [] });
+    ch.rotation[ch.teamTurn] = (ch.rotation[ch.teamTurn] || 0) + 1;
     ch.current = null;
     ch.endsAt = null;
     ch.step = 'summary';
@@ -437,12 +522,16 @@ function createStore(opts = {}) {
 
   // ---------- 3 of Hearts ----------
 
+  // Only one 3 of hearts is ever on the table, however many decks are mixed in.
   function newDeck(room, size) {
-    const all = [];
-    for (const suit of SUITS) for (const rank of RANKS) all.push({ rank, suit });
-    if (room.settings.deck === 'full') return shuffle(all);
-    const others = shuffle(all.filter((c) => !(c.rank === '3' && c.suit === 'H'))).slice(0, Math.max(0, size - 1));
-    return shuffle(others.concat([{ rank: '3', suit: 'H' }]));
+    const others = [];
+    for (const suit of SUITS) for (const rank of RANKS) if (!(rank === '3' && suit === 'H')) others.push({ rank, suit });
+    if (room.settings.deck === 'full') {
+      let cards = [];
+      for (let d = 0; d < room.settings.decks; d++) cards = cards.concat(others.map((c) => ({ ...c })));
+      return shuffle(cards.concat([{ rank: '3', suit: 'H' }]));
+    }
+    return shuffle(shuffle(others).slice(0, Math.max(0, size - 1)).concat([{ rank: '3', suit: 'H' }]));
   }
 
   function startHearts(room) {
@@ -459,6 +548,8 @@ function createStore(opts = {}) {
       turn: 0,
       winnerId: null,
       lastIndex: null,
+      seed: randInt(1e9),
+      table: room.settings.table,
     };
   }
 
@@ -517,9 +608,18 @@ function createStore(opts = {}) {
       round: prevRound + 1,
       entries: pool, // snapshot: id, name, image, by
       assign,
-      solved: [],
+      solved: [], // in the order they figured it out
+      notes: {}, // playerId -> [{ id, q, a }], private
       revealAll: false,
+      done: false,
     };
+  }
+
+  function checkWhoDone(room) {
+    const wa = room.whoami;
+    if (!wa || wa.done) return;
+    const playing = room.players.map((p) => p.id).filter((id) => wa.assign[id]);
+    if (playing.length && playing.every((id) => wa.solved.includes(id))) wa.done = true;
   }
 
   function requireWhoami(room) {
@@ -567,6 +667,13 @@ function createStore(opts = {}) {
     setDeck: { host: true, fn(room, me, a) {
       if (a.deck !== 'perPlayer' && a.deck !== 'full') throw new GameError('Unknown deck');
       room.settings.deck = a.deck;
+    } },
+    setDecks: { host: true, fn(room, me, a) {
+      room.settings.decks = clampInt(a.count, 1, 4, 1);
+    } },
+    setTable: { host: true, fn(room, me, a) {
+      if (a.table !== 'messy' && a.table !== 'ordered') throw new GameError('Messy or ordered?');
+      room.settings.table = a.table;
     } },
     assignTeam: { host: true, fn(room, me, a) {
       if (room.stage !== 'lobby') throw new GameError('Change teams in the lobby');
@@ -625,12 +732,6 @@ function createStore(opts = {}) {
     peek: { fn(room, me) {
       const im = requireImposter(room);
       if (im.participants.includes(me.id) && !im.seen.includes(me.id)) im.seen.push(me.id);
-    } },
-    ready: { fn(room, me) {
-      const im = requireImposter(room, ['cards']);
-      if (!im.participants.includes(me.id)) throw new GameError('You\u2019ll get a card next round');
-      if (!im.seen.includes(me.id)) throw new GameError('Peek at your card first');
-      if (!im.ready.includes(me.id)) im.ready.push(me.id);
       maybeStartTalk(room);
     } },
     startTalk: { host: true, fn(room) {
@@ -660,71 +761,80 @@ function createStore(opts = {}) {
         t.remainingMs = 0;
       });
     } },
-    reveal: { host: true, fn(room) {
+    startVote: { host: true, fn(room) {
       const im = requireImposter(room, ['cards', 'talk']);
       stopTimer(room, 'talk');
       im.timer.running = false;
       im.timer.endsAt = null;
-      im.step = 'reveal';
+      im.votes = {};
+      im.voteRound += 1;
+      im.step = 'vote';
     } },
-    verdict: { host: true, fn(room, me, a) {
-      const im = requireImposter(room, ['reveal']);
-      if (im.verdict) throw new GameError('Already called');
-      if (a.result !== 'caught' && a.result !== 'escaped') throw new GameError('Caught or got away?');
-      im.verdict = a.result;
-      if (a.result === 'caught') room.imposterScore.crew += 1;
-      else room.imposterScore.imposters += 1;
+    vote: { fn(room, me, a) {
+      const im = requireImposter(room, ['vote']);
+      if (!im.alive.includes(me.id)) throw new GameError('You\u2019re out. Watch the rest!');
+      if (a.playerId === me.id) throw new GameError('You can\u2019t vote for yourself');
+      if (!im.alive.includes(a.playerId)) throw new GameError('Vote for someone still in');
+      im.votes[me.id] = a.playerId;
+      maybeCountVotes(room);
+    } },
+    keepTalking: { host: true, fn(room) {
+      requireImposter(room, ['result']);
+      resetTalk(room);
+      room.imposter.result = null;
+      room.imposter.step = 'talk';
     } },
     newRound: { host: true, fn(room) {
-      requireImposter(room, ['reveal']);
+      requireImposter(room, ['over']);
       newImposterRound(room);
     } },
 
     // charades
-    pickActor: { host: true, fn(room, me, a) {
+    startTurn: { fn(room, me) {
       const ch = requireCharades(room, ['pick']);
-      const p = room.players.find((x) => x.id === a.playerId);
-      if (!p || p.team !== ch.teamTurn) throw new GameError('Pick someone from the team that\u2019s up');
-      ch.actorId = p.id;
-    } },
-    startTurn: { host: true, fn(room) {
-      const ch = requireCharades(room, ['pick']);
-      if (!ch.actorId) throw new GameError('Pick who acts first');
-      if (!hat(ch).length) throw new GameError('The hat is empty');
+      if (!ch.actorId) ch.actorId = nextActor(room);
+      if (!ch.actorId) throw new GameError('This team has nobody to act');
+      if (me.id !== ch.actorId && room.hostId !== me.id) throw new GameError('The actor starts the clock');
+      if (!hat(room).length) throw new GameError('No words left for this team');
       ch.step = 'countdown';
       ch.countdownEndsAt = now() + COUNTDOWN_MS;
       setTimer(room, 'turn', COUNTDOWN_MS, () => beginAct(room));
     } },
-    mark: { host: true, fn(room, me, a) {
+    mark: { fn(room, me, a) {
       const ch = requireCharades(room, ['act']);
+      if (me.id !== ch.actorId) throw new GameError('Only the actor taps Got it or Skip');
       const cur = ch.current;
       if (!cur || !cur.wordId) throw new GameError('No word on screen');
       if (a.result !== 'got' && a.result !== 'skip') throw new GameError('Got it or skip?');
       cur.log.push({ wordId: cur.wordId, text: cur.wordText, ok: a.result === 'got' });
+      ch.used.add(cur.wordId);
       cur.wordId = null;
       cur.wordText = null;
       drawWord(room);
     } },
-    endTurnNow: { host: true, fn(room) {
-      requireCharades(room, ['act']);
+    endTurnNow: { fn(room, me) {
+      const ch = requireCharades(room, ['act']);
+      if (me.id !== ch.actorId && room.hostId !== me.id) throw new GameError('Not your turn');
       endTurn(room);
     } },
-    fixCall: { host: true, fn(room, me, a) {
+    fixCall: { fn(room, me, a) {
       const ch = requireCharades(room, ['summary']);
       const turn = ch.history[ch.history.length - 1];
       const entry = turn && turn.log[clampInt(a.index, 0, 999, -1)];
       if (!entry) throw new GameError('No such word');
       entry.ok = !entry.ok;
     } },
-    nextTurn: { host: true, fn(room) {
+    nextTurn: { fn(room) {
       const ch = requireCharades(room, ['summary']);
-      if (!hat(ch).length) {
+      const nextTeam = (ch.teamTurn + 1) % room.settings.teamCount;
+      if (!hat(room, nextTeam).length) {
         ch.step = 'over';
+        ch.actorId = null;
         return;
       }
-      ch.teamTurn = (ch.teamTurn + 1) % room.settings.teamCount;
-      ch.actorId = null;
+      ch.teamTurn = nextTeam;
       ch.step = 'pick';
+      ch.actorId = nextActor(room);
     } },
     endGame: { host: true, fn(room) {
       const ch = requireCharades(room, ['pick', 'summary']);
@@ -734,9 +844,11 @@ function createStore(opts = {}) {
     rematch: { host: true, fn(room) {
       const ch = requireCharades(room, ['over']);
       ch.history = [];
+      ch.used = new Set();
+      ch.rotation = {};
       ch.teamTurn = 0;
-      ch.actorId = null;
       ch.step = 'pick';
+      ch.actorId = nextActor(room);
     } },
 
     // 3 of Hearts
@@ -770,10 +882,25 @@ function createStore(opts = {}) {
       const wa = requireWhoami(room);
       if (!wa.assign[me.id]) throw new GameError('You\u2019re not in this round');
       if (!wa.solved.includes(me.id)) wa.solved.push(me.id);
+      checkWhoDone(room);
     } },
     revealAll: { host: true, fn(room) {
       const wa = requireWhoami(room);
       wa.revealAll = true;
+      wa.done = true;
+    } },
+    addNote: { fn(room, me, a) {
+      const wa = requireWhoami(room);
+      const q = cleanText(a.q, MAX_NOTE);
+      if (!q) throw new GameError('Write the question first');
+      if (!NOTE_ANSWERS.includes(a.a)) throw new GameError('Yes, no or kind of?');
+      const list = wa.notes[me.id] || (wa.notes[me.id] = []);
+      if (list.length >= MAX_NOTES) throw new GameError('Your notes are full');
+      list.push({ id: newId(), q, a: a.a });
+    } },
+    removeNote: { fn(room, me, a) {
+      const wa = requireWhoami(room);
+      wa.notes[me.id] = (wa.notes[me.id] || []).filter((n) => n.id !== a.noteId);
     } },
     whoAgain: { host: true, fn(room) {
       requireWhoami(room);
@@ -809,7 +936,7 @@ function createStore(opts = {}) {
     if (entry.by === player.id) return entry.image;
     const holder = Object.keys(wa.assign).find((pid) => wa.assign[pid] === entryId);
     if (!holder) throw new GameError('No such picture', 404);
-    if (holder === player.id && !wa.solved.includes(player.id) && !wa.revealAll) throw new GameError('Nice try! That one is yours to guess.', 403);
+    if (holder === player.id && !wa.solved.includes(player.id) && !wa.revealAll && !wa.done) throw new GameError('Nice try! That one is yours to guess.', 403);
     return entry.image;
   }
 
@@ -895,18 +1022,25 @@ function createStore(opts = {}) {
         imposterCount: im.imposters.length,
         participants: im.participants.filter((id) => exists.has(id)),
         seen: im.seen.slice(),
-        ready: im.ready.slice(),
         order: im.order.filter((id) => exists.has(id)),
         turn: im.turn,
         timer: { running: im.timer.running, endsAt: im.timer.endsAt, remainingMs: im.timer.remainingMs, totalMs: TALK_MS },
-        reveal: im.step === 'reveal' ? { imposters: im.imposters.slice(), word: im.word, category: im.category } : null,
-        verdict: im.verdict,
+        alive: im.alive.filter((id) => exists.has(id)),
+        out: im.out.slice(),
+        imOut: playing && !im.alive.includes(me.id),
+        voted: Object.keys(im.votes),
+        myVote: im.votes[me.id] || null,
+        voteRound: im.voteRound,
+        result: im.result ? { ...im.result, tally: im.result.tally.map((t) => ({ ...t })) } : null,
+        impsLeft: im.alive.filter((id) => im.imposters.includes(id)).length,
+        winner: im.winner,
+        reveal: im.step === 'over' ? { imposters: im.imposters.slice(), word: im.word, category: im.category } : null,
       };
     }
 
     const ch = room.charades;
     if (room.stage === 'charades' && ch) {
-      const seesWord = ch.step === 'act' && (ch.actorId === me.id || isHost);
+      const seesWord = ch.step === 'act' && ch.actorId === me.id;
       const last = ch.history[ch.history.length - 1];
       let best = null;
       for (const turn of ch.history) {
@@ -921,7 +1055,10 @@ function createStore(opts = {}) {
         endsAt: ch.endsAt,
         turnSeconds: room.settings.turnSeconds,
         scores: scores(room),
-        hatCount: hat(ch).length,
+        hatCount: hat(room).length,
+        nextTeam: (ch.teamTurn + 1) % room.settings.teamCount,
+        nextHasWords: hat(room, (ch.teamTurn + 1) % room.settings.teamCount).length > 0,
+        addedWords: ch.words.filter((w) => w.by == null).length,
         wordsLeft: wordsLeft(ch),
         totalWords: ch.words.length,
         word: seesWord && ch.current ? ch.current.wordText : null,
@@ -948,6 +1085,8 @@ function createStore(opts = {}) {
         lastIndex: he.lastIndex,
         deckSize: he.deck.length,
         drawn: Object.keys(he.flipped).length,
+        seed: he.seed,
+        table: he.table,
         // Face-down cards carry no rank or suit, so nobody can peek at where the 3 is.
         cards: he.deck.map((c, i) => (he.flipped[i] ? { i, rank: c.rank, suit: c.suit, by: he.flipped[i] } : { i })),
       };
@@ -957,16 +1096,26 @@ function createStore(opts = {}) {
     if (room.stage === 'whoami' && wa) {
       const byId = new Map(wa.entries.map((e) => [e.id, e]));
       const mine = wa.assign[me.id];
-      const iKnow = !mine || wa.revealAll || wa.solved.includes(me.id);
+      const iKnow = !mine || wa.revealAll || wa.done || wa.solved.includes(me.id);
+      const solved = wa.solved.filter((id) => exists.has(id));
+      const playingIds = room.players.map((p) => p.id).filter((id) => wa.assign[id]);
       out.whoami = {
         round: wa.round,
         playing: !!mine,
+        done: wa.done,
         revealAll: wa.revealAll,
-        solved: wa.solved.filter((id) => exists.has(id)),
+        solved,
+        total: playingIds.length,
         me: mine ? (iKnow ? entryView(byId.get(mine)) : { hidden: true }) : null,
         others: room.players
           .filter((p) => p.id !== me.id && wa.assign[p.id])
           .map((p) => ({ playerId: p.id, person: entryView(byId.get(wa.assign[p.id])), addedByMe: byId.get(wa.assign[p.id]).by === me.id })),
+        notes: (wa.notes[me.id] || []).map((n) => ({ ...n })),
+        final: wa.done
+          ? solved.concat(playingIds.filter((id) => !solved.includes(id))).map((id, i) => ({
+            playerId: id, place: solved.includes(id) ? i + 1 : null, person: entryView(byId.get(wa.assign[id])),
+          }))
+          : null,
       };
     }
     return out;

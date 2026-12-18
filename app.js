@@ -41,6 +41,10 @@
     confirm: null,
     revealUntil: 0,
     flash: null,
+    whoTab: 'all',
+    noteQ: '',
+    voteSel: null,
+    pile: null,
   };
 
   let session = loadSession();
@@ -153,7 +157,7 @@
     }
     const pi = prev && prev.imposter;
     const ni = next.imposter;
-    if (ni && ni.step === 'reveal' && (!pi || pi.step !== 'reveal')) {
+    if (ni && (ni.step === 'result' || ni.step === 'over') && pi && pi.step === 'vote') {
       ui.revealUntil = Date.now() + 1700;
       setTimeout(render, 1750);
     }
@@ -170,6 +174,7 @@
       }
       if (nh.step === 'draw' && nh.current === next.me.id && (!ph || ph.current !== nh.current || !sameRound)) {
         setTimeout(() => Sound.play('yourturn'), sameRound ? 700 : 0);
+        try { if (navigator.vibrate) navigator.vibrate([120, 60, 120]); } catch (e) { /* not supported */ }
       }
     }
 
@@ -180,6 +185,7 @@
       else if (nw.solved.length > pw.solved.length) Sound.play('correct');
     }
     if (nw && (!pw || pw.round !== nw.round)) Sound.play('shuffle');
+    if (nw && pw && pw.round === nw.round && nw.done && !pw.done) Sound.play('win');
 
     const pc = prev && prev.charades;
     const nc = next.charades;
@@ -372,7 +378,8 @@
     }
     if (r.game === 'hearts') {
       if (n < 2) return { ok: false, hint: 'Need 1 more bro to start' };
-      return { ok: true, hint: plural(n, 'bro') + ' · ' + (r.settings.deck === 'full' ? 'full deck of 52' : n + ' cards, one is the 3 of hearts') };
+      const cards = r.settings.deck === 'full' ? r.settings.decks * 51 + 1 : n;
+      return { ok: true, hint: plural(n, 'bro') + ' · ' + cards + ' cards · ' + (r.settings.table === 'messy' ? 'messy pile' : 'rows') };
     }
     if (r.game === 'whoami') {
       if (n < 2) return { ok: false, hint: 'Need 1 more bro to start' };
@@ -384,8 +391,8 @@
     if (unassigned) return { ok: false, hint: plural(unassigned, 'bro') + ' still need a team' };
     const small = r.teams.find((t) => t.members.length < 2);
     if (small) return { ok: false, hint: small.name + ' needs at least 2 bros' };
-    if (!r.hatCount) return { ok: false, hint: 'Drop some words in the hat first' };
-    return { ok: true, hint: plural(n, 'bro') + ' · ' + r.teams.length + ' teams · ' + plural(r.hatCount, 'word') };
+    const fill = Math.max(0, n * r.wordsPerPlayer - r.hatCount);
+    return { ok: true, hint: plural(n, 'bro') + ' · ' + r.teams.length + ' teams · ' + plural(r.hatCount, 'word') + (fill ? ' + extras' : '') };
   }
 
   function crewChips() {
@@ -413,7 +420,8 @@
       '</div>' +
       (r.myWords.length ? '<div class="row wrap" style="gap:6px">' + r.myWords.map((w) =>
         '<span class="word-chip popin" data-key="' + esc(w.id) + '">' + esc(w.text) + '<button data-act="removeWord" data-id="' + esc(w.id) + '" aria-label="Remove ' + esc(w.text) + '">×</button></span>'
-      ).join('') + '</div>' : '<div class="small">Only you can see your words. Everyone adds up to 5.</div>') +
+      ).join('') + '</div>' : '<div class="small">Only you can see your words.</div>') +
+      '<div class="small">Up to 5 each. Your team never gets its own words. Not enough? We fill in the rest.</div>' +
     '</section>';
   }
 
@@ -453,16 +461,22 @@
       (r.settings.imposters > r.settings.maxImposters ? '<div class="small">With ' + r.players.length + ' bros there will be ' + plural(r.settings.maxImposters, 'imposter') + '.</div>' : '');
     }
     if (r.game === 'hearts') {
-      const full = r.settings.deck === 'full';
-      return '<section class="card flat col" style="padding:12px 14px">' +
-        '<div class="row between"><span style="font-weight:900;font-size:16px">The deck</span>' +
-          (host
-            ? '<div class="seg"><button class="' + (!full ? 'on' : '') + '" data-act="deck" data-deck="perPlayer">1 per bro</button><button class="' + (full ? 'on' : '') + '" data-act="deck" data-deck="full">Full 52</button></div>'
-            : '<span class="pill">' + (full ? 'Full deck' : '1 card per bro') + '</span>') +
-        '</div>' +
+      const st = r.settings;
+      const full = st.deck === 'full';
+      const seg = (act, attr, opts, cur) => '<div class="seg">' + opts.map((o) => '<button class="' + (cur === o[0] ? 'on' : '') + '" data-act="' + act + '" data-' + attr + '="' + o[0] + '">' + o[1] + '</button>').join('') + '</div>';
+      const pill = (t) => '<span class="pill">' + t + '</span>';
+      return '<section class="card flat col" style="padding:12px 14px;gap:10px">' +
+        '<div class="row between"><span style="font-weight:900;font-size:16px">Table</span>' +
+          (host ? seg('table', 'table', [['messy', 'Messy pile'], ['ordered', 'Ordered']], st.table) : pill(st.table === 'messy' ? 'Messy pile' : 'Ordered rows')) + '</div>' +
+        '<div class="row between"><span style="font-weight:900;font-size:16px">Cards</span>' +
+          (host ? seg('deck', 'deck', [['perPlayer', '1 per bro'], ['full', 'Full decks']], st.deck) : pill(full ? plural(st.decks, 'deck') : '1 per bro')) + '</div>' +
+        (full && host
+          ? '<div class="row between"><span style="font-weight:900;font-size:16px">Decks <span class="muted" style="font-size:13px">· ' + (st.decks * 51 + 1) + ' cards</span></span>' +
+              '<div class="stepper"><button class="pop" data-act="decks" data-d="-1" aria-label="One deck less"' + dis(st.decks <= 1) + '>−</button><span class="num">' + st.decks + '</span><button class="pop" data-act="decks" data-d="1" aria-label="One deck more"' + dis(st.decks >= 4) + '>+</button></div></div>'
+          : '') +
         '<div class="muted" style="font-size:13px">' + (full
-          ? 'All 52 cards face down. Take turns flipping until someone finds the 3 of hearts.'
-          : 'One card per bro, all face down. Everyone flips one in turn. Whoever gets the 3 of hearts wins.') + '</div>' +
+          ? 'Only one 3 of hearts hides in the whole pile. More decks, longer game.'
+          : 'One card per bro, one is the 3 of hearts. Quick and wild.') + '</div>' +
       '</section>';
     }
     if (r.game === 'whoami') {
@@ -595,20 +609,26 @@
       return '<div class="grow"></div>' + waitingDots('You joined mid-round') + '<div class="center muted">You\u2019ll get a card next round.</div><div class="grow"></div>';
     }
     const seen = im.seen.includes(state.me.id);
-    const ready = im.ready.includes(state.me.id);
     const total = im.participants.length;
     const looked = im.participants.filter((id) => im.seen.includes(id)).length;
-    const readyCount = im.participants.filter((id) => im.ready.includes(id)).length;
     return '<div><h1 class="display h1">Your secret</h1><div class="muted" style="font-size:15px">Hide your screen. Hold the card to peek.</div></div>' +
       '<div class="secret' + (ui.peeking ? ' peek' : '') + '" data-peek role="button" tabindex="0" aria-label="Hold to peek at your secret">' +
         (ui.peeking ? secretFace(im) :
           '<div class="face-down"><div class="hand">' + icon('hand', 58, 1.8) + '</div><div class="display" style="background:var(--ink);border-radius:14px;padding:8px 16px;font-size:24px">Hold to peek</div></div>') +
       '</div>' +
       '<div class="seen-dots">' + im.participants.map((id) => '<i class="' + (im.seen.includes(id) ? 'on' : '') + '"></i>').join('') + '<span style="margin-left:6px">' + looked + ' of ' + total + ' have looked</span></div>' +
-      (ready
-        ? '<button class="btn" disabled>Waiting for the others… ' + readyCount + '/' + total + '</button>'
-        : '<button class="btn pop" style="box-shadow:5px 5px 0 var(--tomato)" data-act="ready"' + dis(!seen) + '>' + (seen ? 'Got it. I\u2019m ready' : 'Peek first') + '</button>') +
+      '<div class="card dashed center" style="font-weight:900;padding:14px">' + (seen
+        ? 'Waiting for ' + plural(total - looked, 'more bro') + ' to peek. The game starts by itself.'
+        : 'Peek once. The game starts when everyone has looked.') + '</div>' +
       (state.me.isHost ? '<button class="mini pop" style="align-self:center" data-act="startTalk">Skip waiting · start talking</button>' : '');
+  }
+
+  function hidingChip(im) {
+    return '<span class="pill" style="background:var(--ink);color:var(--yellow);border-color:var(--ink)">' + plural(im.impsLeft, 'imposter') + ' hiding</span>';
+  }
+
+  function outNote(im) {
+    return im.imOut ? '<div class="card dashed center" style="font-weight:900">You\u2019re out. Keep your secret quiet and watch!</div>' : '';
   }
 
   function imposterTalk(im) {
@@ -623,17 +643,16 @@
     const clock = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
     const host = state.me.isHost;
     const peekLabel = im.role === 'imposter' ? 'IMPOSTER' : im.word ? im.word.toUpperCase() : '';
-    return '<h1 class="display h1">Talk it out</h1>' +
+    return '<div class="row between"><h1 class="display h1">Talk it out</h1>' + hidingChip(im) + '</div>' +
+      outNote(im) +
       '<section class="card col center" style="gap:10px">' +
         '<span class="label">' + (cur && cur.id === state.me.id ? 'Your turn' : lap > 1 ? 'Round ' + lap + ' · now talking' : 'Now talking') + '</span>' +
         (cur ? '<div class="speaker" data-key="spk' + im.turn + '" style="background:' + esc(cur.color) + '"><span class="avatar lg" style="background:#fff">' + esc(cur.name.charAt(0).toUpperCase()) + '</span><b>' + esc(nameOf(cur.id)) + '</b></div>' : '') +
         '<span class="muted" style="text-align:center">Say one word or clue about the secret. Keep it vague.</span>' +
       '</section>' +
       '<section class="col" style="gap:8px"><div style="font-weight:900">Speaking order</div><div class="row wrap" style="gap:8px">' +
-        order.map((id, i) => {
-          const p = player(id);
-          return '<span class="spk' + (i === idx ? ' now' : i < idx ? ' done' : '') + '">' + avatar(p) + esc(nameOf(id)) + '</span>';
-        }).join('') +
+        order.map((id, i) => '<span class="spk' + (i === idx ? ' now' : i < idx ? ' done' : '') + '">' + avatar(player(id)) + esc(nameOf(id)) + '</span>').join('') +
+        im.out.map((o) => '<span class="spk out">' + avatar(player(o.id)) + esc(nameOf(o.id)) + ' · out</span>').join('') +
       '</div></section>' +
       '<section class="row" style="align-items:stretch">' +
         '<div class="clock-card' + (t.running ? ' tick' : '') + '"><span class="label" style="font-size:12px">Discussion</span><b>' + clock + '</b></div>' +
@@ -642,42 +661,96 @@
       '</section>' +
       '<div class="grow"></div>' +
       (host
-        ? '<div class="row"><button class="btn light pop" style="flex:1;font-size:20px" data-act="nextSpeaker">Next bro</button><button class="btn pop" style="flex:2;font-size:22px;box-shadow:5px 5px 0 var(--tomato)" data-act="reveal">Reveal imposter</button></div>'
-        : '<div class="card dashed center" style="font-weight:900">Point fingers out loud. The host reveals the imposter when you\u2019re done.</div>');
+        ? '<div class="row"><button class="btn light pop" style="flex:1;font-size:20px" data-act="nextSpeaker">Next bro</button><button class="btn pop" style="flex:2;font-size:22px;box-shadow:5px 5px 0 var(--tomato)" data-act="startVote">Start the vote</button></div>'
+        : '<div class="card dashed center" style="font-weight:900">Point fingers out loud. When the host starts the vote, everyone picks who they think it is.</div>');
   }
 
-  function imposterReveal(im) {
+  function imposterVote(im) {
+    const alive = im.alive;
+    const voted = im.voted;
+    const canVote = alive.includes(state.me.id);
+    const sel = im.myVote || (ui.voteSel && ui.voteSel.round === im.voteRound ? ui.voteSel.id : null);
+    const dots = '<div class="seen-dots">' + alive.map((id) => '<i class="' + (voted.includes(id) ? 'on' : '') + '"></i>').join('') + '<span style="margin-left:6px">' + voted.length + ' of ' + alive.length + ' voted</span></div>';
+    let body;
+    if (!canVote) {
+      body = outNote(im) + dots + '<div class="grow"></div>' + waitingDots('Everyone still in is voting…');
+    } else {
+      body = '<div class="grid2" role="radiogroup" aria-label="Vote for the imposter">' + alive.map((id) => {
+        const p = player(id);
+        const me = id === state.me.id;
+        const on = sel === id;
+        return '<button class="vote-tile pop' + (on ? ' sel' : '') + '" role="radio" aria-checked="' + on + '" data-act="voteSel" data-id="' + esc(id) + '"' + dis(me || !!im.myVote) + '>' + avatar(p, 'lg') +
+          '<span><b>' + esc(nameOf(id)) + '</b><small>' + (me ? 'can\u2019t vote yourself' : on ? (im.myVote ? 'your vote' : 'picked') : 'tap to vote') + '</small></span></button>';
+      }).join('') + '</div>' + dots + '<div class="grow"></div>' +
+        (im.myVote
+          ? waitingDots('Vote locked. Waiting for the rest…')
+          : '<button class="btn pop" style="box-shadow:5px 5px 0 var(--tomato)" data-act="castVote"' + dis(!sel) + '>' + (sel ? 'Lock vote: ' + esc(nameOf(sel)) : 'Pick someone first') + '</button>');
+    }
+    return '<div class="row between"><div><h1 class="display h1">Who\u2019s the faker?</h1><div class="muted" style="font-size:15px">Everyone votes in secret. Most votes is out.</div></div></div>' +
+      '<div>' + hidingChip(im) + '</div>' + body;
+  }
+
+  function voteBars(tally) {
+    if (!tally || !tally.length) return '';
+    const total = tally.reduce((n, t) => n + t.n, 0) || 1;
+    return '<section class="card flat col rise" style="padding:10px 12px;gap:6px;animation-delay:.4s"><div style="font-weight:900;font-size:14px">How everyone voted</div>' +
+      tally.map((t) => {
+        const p = player(t.id);
+        return '<div class="row" style="gap:8px"><span style="width:84px;font-weight:900;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(nameOf(t.id)) + '</span>' +
+          '<div class="bar"><i style="width:' + Math.round(t.n / total * 100) + '%;background:' + esc(p ? p.color : '#ccc') + '"></i></div><b class="display" style="font-size:18px;width:18px;text-align:right">' + t.n + '</b></div>';
+      }).join('') + '</section>';
+  }
+
+  function drumroll() {
+    return '<div class="grow"></div><div class="col center" style="gap:22px">' +
+      '<h1 class="display h1" style="text-align:center">Votes are in.<br>Who\u2019s out?</h1>' +
+      '<div class="drum shake"><span>?</span></div><div style="font-weight:900">Drumroll…</div></div><div class="grow"></div>';
+  }
+
+  function imposterResult(im) {
+    if (Date.now() < ui.revealUntil) return drumroll();
+    const host = state.me.isHost;
+    const r = im.result;
+    let card;
+    if (r.tie) {
+      card = '<div class="result-card" style="background:#fff"><span class="label">It\u2019s a tie!</span><b>Nobody is out</b></div>' +
+        '<div class="note-strip" style="background:var(--yellow)">Talk some more and vote again.</div>';
+    } else {
+      const p = player(r.outId);
+      const who = esc(nameOf(r.outId));
+      const was = r.outId === state.me.id ? ' were' : ' was';
+      card = '<div class="result-card" style="background:' + (r.wasImposter ? 'var(--mint)' : '#fff') + '"><span class="label">' + (r.wasImposter ? 'Busted!' : 'Oops!') + '</span>' + avatar(p, 'xl') +
+        '<b>' + who + was + (r.wasImposter ? ' an imposter' : ' innocent') + '</b></div>' +
+        '<div class="note-strip" style="background:' + (r.wasImposter ? 'var(--yellow)' : 'var(--pink)') + '">' + who + ' is out. ' + plural(im.impsLeft, 'imposter') + (im.impsLeft === 1 ? ' is' : ' are') + ' still hiding. Keep talking!</div>';
+    }
+    return '<div class="col" style="gap:14px;padding-top:6px">' + card + '</div>' + voteBars(r.tally) +
+      '<div class="grow"></div>' +
+      (host
+        ? '<button class="btn pop" style="box-shadow:5px 5px 0 var(--tomato)" data-act="keepTalking">Keep talking · vote again</button>'
+        : '<div class="display center" style="font-size:20px">Host keeps the game going…</div>');
+  }
+
+  function imposterOver(im) {
+    if (Date.now() < ui.revealUntil) return drumroll();
     const host = state.me.isHost;
     const score = state.room.imposterScore;
-    if (Date.now() < ui.revealUntil) {
-      return '<div class="grow"></div><div class="col center" style="gap:22px">' +
-        '<h1 class="display h1" style="text-align:center">Fingers pointed.<br>Who\u2019s the faker?</h1>' +
-        '<div class="drum shake"><span>?</span></div><div style="font-weight:900">Drumroll…</div></div><div class="grow"></div>';
-    }
     const imps = im.reveal.imposters.map(player).filter(Boolean);
-    const many = im.reveal.imposters.length > 1;
-    const v = im.verdict;
+    const crew = im.winner === 'crew';
+    const r = im.result;
+    const last = r && !r.tie ? '<div class="note-strip" style="background:#fff">' + esc(nameOf(r.outId)) + (r.outId === state.me.id ? ' were' : ' was') + (r.wasImposter ? ' an imposter.' : ' innocent.') + '</div>' : '';
     return '<div class="col center" style="gap:14px;padding-top:6px">' +
-      '<span class="label rise">' + (many ? 'The imposters were' : 'The imposter was') + '</span>' +
-      '<div class="reveal-card">' +
-        '<div class="row" style="gap:6px">' + imps.map((p) => avatar(p, 'lg')).join('') + '</div>' +
-        '<div class="who">' + (imps.length ? imps.map((p) => esc(nameOf(p.id))).join(' & ') : 'Someone who left') + '</div>' +
-      '</div>' +
+      '<div class="result-card" style="background:' + (crew ? 'var(--mint)' : 'var(--tomato)') + '"><b style="font-size:36px">' + (crew ? 'CREW WINS!' : 'IMPOSTERS WIN!') + '</b>' +
+        '<span style="font-weight:900">' + (crew ? (imps.length > 1 ? 'Every imposter caught' : 'The imposter got caught') : 'They blended in. Smooth.') + '</span>' +
+        '<div class="row wrap center" style="gap:8px">' + imps.map((p) => '<span class="chip" style="box-shadow:none">' + avatar(p) + '<span class="name">' + esc(nameOf(p.id)) + '</span></span>').join('') + '</div></div>' +
+      last +
       '<div class="pill rise" style="animation-delay:.35s;display:flex;align-items:center;gap:8px;font-size:16px">The word was <span class="display" style="font-size:24px;background:var(--yellow);border:2px solid var(--ink);border-radius:10px;padding:0 8px">' + esc(im.reveal.word.toUpperCase()) + '</span></div>' +
     '</div>' +
-    (!v && host
-      ? '<div class="col rise" style="animation-delay:.5s"><div class="display center" style="font-size:22px">Did the crew catch ' + (many ? 'them' : 'the faker') + '?</div>' +
-          '<div class="grid2"><button class="btn mint pop" style="font-size:20px" data-act="verdict" data-result="caught">' + icon('check', 22, 3.2) + 'Caught</button><button class="btn light pop" style="font-size:20px" data-act="verdict" data-result="escaped">' + icon('close', 22, 3.2) + 'Got away</button></div></div>'
-      : '') +
-    (!v && !host ? '<div class="card dashed center rise" style="font-weight:900">Host is calling it… caught or got away?</div>' : '') +
-    (v
-      ? '<div class="col rise"><div class="verdict" style="background:' + (v === 'caught' ? 'var(--mint)' : 'var(--pink)') + '">' + (v === 'caught' ? 'Crew wins! Busted.' : 'Imposter wins! Smooth.') + '</div>' +
-          '<div class="card flat col" style="padding:12px"><div class="row between" style="font-weight:900;font-size:14px"><span>Tonight\u2019s score</span><span>' + plural(score.crew + score.imposters, 'round') + '</span></div>' +
-          '<div class="row"><div class="score-box" style="background:var(--mint)">Crew <b>' + score.crew + '</b></div><div class="score-box" style="background:var(--tomato)">Imposters <b>' + score.imposters + '</b></div></div></div></div>'
-      : '') +
+    '<div class="card flat col rise" style="padding:12px"><div class="row between" style="font-weight:900;font-size:14px"><span>Tonight\u2019s score</span><span>' + plural(score.crew + score.imposters, 'round') + '</span></div>' +
+      '<div class="row"><div class="score-box" style="background:var(--mint)">Crew <b>' + score.crew + '</b></div><div class="score-box" style="background:var(--tomato)">Imposters <b>' + score.imposters + '</b></div></div></div>' +
     '<div class="grow"></div>' +
-    (v && host ? '<div class="row"><button class="btn light pop" style="flex:1;font-size:18px" data-act="toLobbyNow">Lobby</button><button class="btn pop" style="flex:2;font-size:22px;box-shadow:5px 5px 0 var(--tomato)" data-act="newRound">New round</button></div>' : '') +
-    (v && !host ? '<div class="display center" style="font-size:20px">Next round coming up…</div>' : '');
+    (host
+      ? '<div class="row"><button class="btn light pop" style="flex:1;font-size:18px" data-act="toLobbyNow">Lobby</button><button class="btn pop" style="flex:2;font-size:22px;box-shadow:5px 5px 0 var(--tomato)" data-act="newRound">New round</button></div>'
+      : '<div class="display center" style="font-size:20px">Next round coming up…</div>');
   }
 
   function imposterScreen() {
@@ -685,7 +758,9 @@
     let body = '';
     if (im.step === 'cards') body = imposterCards(im);
     else if (im.step === 'talk') body = imposterTalk(im);
-    else body = imposterReveal(im);
+    else if (im.step === 'vote') body = imposterVote(im);
+    else if (im.step === 'result') body = imposterResult(im);
+    else body = imposterOver(im);
     return '<div class="screen">' + offlineBar() + imposterHeader(im) + body + '</div>';
   }
 
@@ -712,25 +787,21 @@
     const actor = ch.actorId ? player(ch.actorId) : null;
     const mine = player(state.me.id);
     const myTeam = mine && mine.team != null ? teamOf(mine.team) : null;
+    const meActing = actor && actor.id === state.me.id;
     let body;
-    if (host) {
-      body = '<section class="col"><h2 class="display h2">Who\u2019s acting?</h2><div class="grid3">' +
-        members.map((p) => '<button class="who pop' + (ch.actorId === p.id ? ' sel' : '') + '" data-act="pickActor" data-id="' + esc(p.id) + '">' + avatar(p, 'lg') + '<span>' + esc(nameOf(p.id)) + '</span></button>').join('') +
-        '</div><button class="mini pop" style="align-self:center;border-style:dashed;box-shadow:none;background:transparent" data-act="randomActor">' + icon('shuffle', 18, 2.4) + 'Pick for me</button></section>' +
-        '<div class="grow"></div>' +
-        '<div class="col" style="gap:8px"><div class="center small" style="font-size:14px">' + (actor ? esc(nameOf(actor.id)) + ' gets the words on their phone' : 'Tap a bro to act') + '</div>' +
-        '<button class="btn pop" style="box-shadow:5px 5px 0 var(--mint)" data-act="startTurn"' + dis(!actor) + '>Start the clock</button></div>';
-    } else if (actor && actor.id === state.me.id) {
+    if (meActing) {
       body = '<div class="grow"></div><div class="col center" style="gap:16px"><div class="tag" style="font-size:40px;padding:12px 24px;background:var(--yellow);transform:rotate(-3deg)">You\u2019re up!</div>' +
-        '<div class="muted" style="font-size:16px;text-align:center">Get ready to act. The words show on your phone when the host starts the clock.</div></div><div class="grow"></div>';
+        '<div class="muted" style="font-size:16px;text-align:center">Only you will see the words. Tap Got it or Skip as you go.</div></div><div class="grow"></div>' +
+        '<button class="btn pop" style="box-shadow:5px 5px 0 var(--mint)" data-act="startTurn"' + dis(ch.step !== 'pick') + '>Start the clock</button>';
     } else {
       body = '<div class="grow"></div><div class="col center" style="gap:18px">' +
-        '<div style="width:150px;height:150px;border-radius:50%;background:' + team.color + ';color:' + team.ink + ';border:3px solid var(--ink);box-shadow:6px 6px 0 var(--ink);display:flex;align-items:center;justify-content:center">' + icon('hand', 80, 1.8) + '</div>' +
-        '<div class="display" style="font-size:28px;text-align:center">' + (actor ? esc(nameOf(actor.id)) + ' is acting next' : 'Host is picking<br>who acts…') + '</div>' +
+        '<div style="width:150px;height:150px;border-radius:50%;background:' + team.color + ';color:' + team.ink + ';border:3px solid var(--ink);box-shadow:6px 6px 0 var(--ink);display:flex;align-items:center;justify-content:center">' + (actor ? '<span class="display" style="font-size:72px">' + esc(actor.name.charAt(0).toUpperCase()) + '</span>' : icon('hand', 80, 1.8)) + '</div>' +
+        '<div class="display" style="font-size:28px;text-align:center">' + (actor ? esc(actor.name) + ' is acting next' : 'Finding an actor…') + '</div>' +
         (myTeam ? '<div class="card flat" style="padding:10px 14px;font-weight:900">You\u2019re on <span style="color:' + (myTeam.ink === '#FFFFFF' ? myTeam.color : '#A3301A') + '">' + esc(myTeam.name) + '</span>. ' + (mine.team === ch.teamTurn ? 'Get ready to guess!' : 'No helping the other team!') + '</div>' : '') +
-        '</div><div class="grow"></div>';
+        '</div><div class="grow"></div>' +
+        (host && actor && ch.step === 'pick' ? '<button class="mini pop" style="align-self:center" data-act="startTurn">Start the clock for ' + esc(actor.name) + '</button>' : '<div class="center muted">' + (actor ? esc(actor.name) + ' starts the clock.' : '') + '</div>');
     }
-    return '<div><h1 class="display h1">' + esc(team.name) + ' ' + (members.length === 1 ? 'is' : 'are') + ' up!</h1><div class="muted" style="font-size:15px">' + plural(ch.hatCount, 'word') + ' in the hat · ' + ch.turnSeconds + ' seconds a turn</div></div>' + body;
+    return '<div><h1 class="display h1">' + esc(team.name) + ' ' + (members.length === 1 ? 'is' : 'are') + ' up!</h1><div class="muted" style="font-size:15px">' + plural(ch.hatCount, 'word') + ' left for them · ' + ch.turnSeconds + ' seconds a turn</div></div>' + body;
   }
 
   function charadesCountdown(ch) {
@@ -741,7 +812,6 @@
   }
 
   function charadesAct(ch) {
-    const host = state.me.isHost;
     const isActor = ch.actorId === state.me.id;
     const left = secondsLeft(ch.endsAt);
     const total = ch.turnSeconds;
@@ -764,25 +834,21 @@
         '<div class="row" style="gap:8px;font-weight:900;font-size:14px"><span class="pill" style="background:var(--mint);border-width:2px;padding:2px 10px">✓ ' + live.got + '</span><span class="pill" style="border-width:2px;padding:2px 10px">✗ ' + live.skipped + '</span></div>' +
       '</div></section>';
     let body = '';
-    if (isActor || host) {
+    if (isActor) {
       const word = ch.word || '…';
-      if (isActor && !host) {
-        body = '<div class="word-card" data-key="w' + esc(word) + '"><span class="label" style="font-size:14px;letter-spacing:3px">Act out</span>' +
-          '<span class="big-word" style="font-size:' + (word.length > 10 ? 46 : 64) + 'px">' + esc(word.toUpperCase()) + '</span>' +
+      body = '<div class="word-card" data-key="w' + esc(word) + '"><span class="label" style="font-size:13px;letter-spacing:2px">Act out · only you see this</span>' +
+          '<span class="big-word" style="font-size:' + (word.length > 10 ? 44 : 60) + 'px">' + esc(word.toUpperCase()) + '</span>' +
           '<span class="pill">No talking. No pointing at things.</span></div>' +
-          '<div class="center" style="font-weight:900">Got it = +1 · Skip = −1. Think before you pass!</div>';
-      } else {
-        body = '<div class="card flat col center" data-key="h' + esc(word) + '" style="gap:4px;animation:flip .35s cubic-bezier(.3,1.4,.6,1)"><span class="label">' + (isActor ? 'You\u2019re acting · you judge too' : esc(actorName) + ' is acting') + '</span><span class="display" style="font-size:36px;line-height:1.05;text-align:center">' + esc(word.toUpperCase()) + '</span></div>' +
-          '<div class="grid2 grow" style="gap:14px">' +
-            '<button class="judge pop" style="background:#fff" data-act="mark" data-result="skip" aria-label="Skip word, minus one point">' + icon('close', 64, 3) + 'Skip<small style="background:var(--pink)">−1 point</small></button>' +
-            '<button class="judge pop" style="background:var(--mint)" data-act="mark" data-result="got" aria-label="Got it, plus one point">' + icon('check', 72, 3) + 'Got it!<small>+1 point</small></button>' +
-          '</div>';
-      }
+        '<div class="grid2 act-buttons" style="gap:14px;height:120px;flex:none">' +
+          '<button class="judge pop" style="background:#fff" data-act="mark" data-result="skip" aria-label="Skip word, minus one point">' + icon('close', 40, 3) + 'Skip<small style="background:var(--pink)">−1 point</small></button>' +
+          '<button class="judge pop" style="background:var(--mint)" data-act="mark" data-result="got" aria-label="Got it, plus one point">' + icon('check', 44, 3) + 'Got it!<small>+1 point</small></button>' +
+        '</div>' +
+        '<div class="center small" style="color:var(--muted)">You tap. Anyone can fix a wrong call after the turn.</div>';
     } else {
       const guessing = mine && mine.team === ch.teamTurn;
-      body = '<div class="guess-card" style="' + (guessing ? '' : 'background:var(--grape);color:var(--ink)') + '"><span class="display" style="font-size:110px;line-height:1">?</span>' +
-        '<span class="display" style="font-size:30px;line-height:1.05">' + (guessing ? 'Watch ' + esc(actorName) + '.<br>Shout your guesses!' : esc(actorName) + ' is acting.<br>No helping!') + '</span>' +
-        '<span style="font-weight:800">Word ' + live.wordNumber + ' of this turn</span></div>';
+      body = '<div class="guess-card" style="' + (guessing ? '' : 'background:#fff;color:var(--ink)') + '"><span class="display" style="font-size:110px;line-height:1">?</span>' +
+        '<span class="display" style="font-size:30px;line-height:1.05">' + (guessing ? 'Watch ' + esc(actorName) + '.<br>Shout your guesses!' : esc(teamOf(ch.teamTurn).name) + ' are up.<br>Keep it down!') + '</span>' +
+        '<span style="font-weight:800">' + (guessing ? 'Word ' + live.wordNumber + ' of this turn' : 'Only ' + esc(actorName) + ' sees the word') + '</span></div>';
     }
     return top + body;
   }
@@ -798,21 +864,19 @@
     const actorName = last ? nameOf(last.actorId) : '';
     return '<h1 class="display" style="font-size:34px;line-height:1">' + (pts > 0 ? 'Nice one, ' : 'Tough turn, ') + esc(actorName) + '!</h1>' +
       '<section class="card flat col" style="padding:12px;gap:8px">' +
-        '<div class="row between"><span class="display" style="font-size:20px">This turn</span><span class="small" style="color:var(--muted)">' + (host ? 'Tap a word to fix a wrong call' : '') + '</span></div>' +
+        '<div class="row between"><span class="display" style="font-size:20px">This turn</span><span class="small" style="color:var(--muted)">Anyone can tap a word to fix it</span></div>' +
         (last && last.log.length ? last.log.map((e, i) =>
-          '<button class="wrow" data-act="fixCall" data-i="' + i + '" style="background:' + (e.ok ? '#DDF7E9' : '#F2EBDA') + ';cursor:' + (host ? 'pointer' : 'default') + '"' + (host ? '' : ' tabindex="-1"') + '>' + esc(e.word) +
+          '<button class="wrow" data-act="fixCall" data-i="' + i + '" style="background:' + (e.ok ? '#DDF7E9' : '#F2EBDA') + '">' + esc(e.word) +
             '<span class="row" style="gap:6px"><span class="pt" style="background:' + (e.ok ? 'var(--mint)' : 'var(--pink)') + '">' + (e.ok ? '+1' : '−1') + '</span>' +
             '<span class="avatar" style="width:30px;height:30px;background:#fff">' + icon(e.ok ? 'check' : 'close', 15, 3.5) + '</span></span></button>'
         ).join('') : '<div class="muted">No words this turn.</div>') +
         '<div class="row between" style="font-weight:900;font-size:14px;border-top:2px dashed var(--ink);padding-top:8px"><span>' + okCount + ' guessed − ' + (last ? last.log.length - okCount : 0) + ' skipped</span><span>= ' + signed + '</span></div>' +
-        '<div class="small" style="color:var(--muted)">Skipped words cost a point and go back in the hat.</div>' +
+        '<div class="small" style="color:var(--muted)">Every word here is used up. Guessed or skipped, it never comes back.</div>' +
       '</section>' +
       '<div class="row between card flat" style="padding:8px 14px;background:var(--yellow)"><span style="font-weight:900">Words left in the hat</span><span class="display" style="font-size:28px">' + ch.wordsLeft + '</span></div>' +
       '<div class="grow"></div>' +
-      (host
-        ? '<div class="row"><button class="btn light pop" style="flex:1;font-size:18px" data-act="endGame">End game</button>' +
-            '<button class="btn pop" style="flex:2;font-size:20px;box-shadow:5px 5px 0 ' + next.color + '" data-act="nextTurn">' + (ch.wordsLeft ? 'Next: ' + esc(next.name) : 'See the winner') + '</button></div>'
-        : '<div class="display center card flat" style="font-size:22px;' + teamStyle(next) + '">' + (ch.wordsLeft ? 'Up next: ' + esc(next.name) : 'Hat\u2019s empty! Winner coming…') + '</div>');
+      '<div class="row">' + (host ? '<button class="btn light pop" style="flex:1;font-size:18px" data-act="endGame">End game</button>' : '') +
+        '<button class="btn pop" style="flex:2;font-size:20px;box-shadow:5px 5px 0 ' + next.color + '" data-act="nextTurn">' + (ch.nextHasWords ? 'Next: ' + esc(next.name) : 'See the winner') + '</button></div>';
   }
 
   function charadesOver(ch) {
@@ -860,70 +924,111 @@
     if (size <= 6) return { cols: 3, fs: 30 };
     if (size <= 12) return { cols: 4, fs: 24 };
     if (size <= 20) return { cols: 5, fs: 19 };
-    return { cols: 6, fs: 15 };
+    if (size <= 36) return { cols: 6, fs: 15 };
+    return { cols: 8, fs: 12 };
   }
+
+  // Same scatter on every phone for a deal; dragging cards around stays on your own phone.
+  function rng(seed) {
+    let a = seed >>> 0;
+    return function () { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+  function pileFor(he) {
+    const key = he.round + ':' + he.seed;
+    if (ui.pile && ui.pile.key === key) return ui.pile;
+    const r = rng(he.seed);
+    const g = () => (r() + r() + r()) / 3 - 0.5;
+    const pos = {};
+    for (let i = 0; i < he.deckSize; i++) pos[i] = { fx: Math.min(1, Math.max(0, 0.5 + g() * 1.5)), fy: Math.min(1, Math.max(0, 0.5 + g() * 1.5)), r: Math.round((r() - 0.5) * 70), z: i + 1 };
+    ui.pile = { key, pos, top: he.deckSize + 1 };
+    return ui.pile;
+  }
+
+  function cardFace(c, winner) {
+    return '<span class="rank">' + esc(c.rank) + '</span><span class="suit">' + SUIT[c.suit] + '</span>' + (winner ? '' : '<span class="by">' + esc(nameOf(c.by)) + '</span>');
+  }
+  function cardLabel(c) {
+    return c.rank + ' of ' + { H: 'hearts', D: 'diamonds', C: 'clubs', S: 'spades' }[c.suit] + ', drawn by ' + nameOf(c.by);
+  }
+  const isHeart3 = (c) => c.rank === '3' && c.suit === 'H';
 
   function deckGrid(he, canDraw) {
     const lay = deckLayout(he.deckSize);
-    return '<div class="deck" style="--cols:' + lay.cols + ';--card-fs:' + lay.fs + 'px">' + he.cards.map((c) => {
+    return '<div class="deck' + (lay.cols >= 8 ? ' tiny' : '') + '" style="--cols:' + lay.cols + ';--card-fs:' + lay.fs + 'px">' + he.cards.map((c) => {
       if (!c.rank) {
-        return '<button class="pcard back' + (canDraw ? ' can' : '') + '" data-key="b' + c.i + '" data-act="draw" data-i="' + c.i + '" aria-label="Face-down card ' + (c.i + 1) + '"' + dis(!canDraw) + ' style="animation-delay:' + ((c.i % 7) * 0.12) + 's"></button>';
+        return '<button class="pcard back' + (canDraw ? ' can' : '') + (he.step === 'draw' && !canDraw ? ' locked' : '') + '" data-key="b' + c.i + '" data-act="draw" data-i="' + c.i + '" aria-label="Face-down card ' + (c.i + 1) + '"' + dis(!canDraw) + ' style="animation-delay:' + ((c.i % 7) * 0.12) + 's"></button>';
       }
       const red = c.suit === 'H' || c.suit === 'D';
-      const win = c.rank === '3' && c.suit === 'H';
-      return '<div class="pcard up' + (red ? ' red' : '') + (win ? ' win' : '') + '" data-key="f' + c.i + '" role="img" aria-label="' + esc(c.rank + ' of ' + { H: 'hearts', D: 'diamonds', C: 'clubs', S: 'spades' }[c.suit] + ', drawn by ' + nameOf(c.by)) + '">' +
-        '<span class="rank">' + esc(c.rank) + '</span><span class="suit">' + SUIT[c.suit] + '</span>' +
-        '<span class="by">' + esc(nameOf(c.by)) + '</span></div>';
+      return '<div class="pcard up' + (red ? ' red' : '') + (isHeart3(c) ? ' win' : '') + '" data-key="f' + c.i + '" role="img" aria-label="' + esc(cardLabel(c)) + '">' + cardFace(c) + '</div>';
     }).join('') + '</div>';
+  }
+
+  function pileTable(he, canDraw) {
+    const pile = pileFor(he);
+    return '<div class="pile" data-pile>' + he.cards.map((c) => {
+      const p = pile.pos[c.i];
+      const win = c.rank && isHeart3(c);
+      const style = 'left:calc((100% - 64px) * ' + p.fx.toFixed(4) + ');top:calc((100% - 90px) * ' + p.fy.toFixed(4) + ');z-index:' + (win ? 99999 : p.z) + ';transform:rotate(' + p.r + 'deg)' + (win ? ' scale(1.25)' : '');
+      if (!c.rank) {
+        return '<button class="pcard pc back' + (canDraw ? '' : he.step === 'draw' ? ' locked' : '') + '" data-key="b' + c.i + '" data-pc="' + c.i + '" aria-label="Face-down card. Drag to move, tap to flip" style="' + style + '"></button>';
+      }
+      const red = c.suit === 'H' || c.suit === 'D';
+      return '<div class="pcard pc up' + (red ? ' red' : '') + (win ? ' win' : '') + '" data-key="f' + c.i + '" data-pc="' + c.i + '" role="img" aria-label="' + esc(cardLabel(c)) + '" style="' + style + '">' + cardFace(c, false) + '</div>';
+    }).join('') + '</div>';
+  }
+
+  function confetti() {
+    const cols = ['#FF5A36', '#FFD23F', '#2F5BEA', '#3FD08A', '#FF8FC7', '#B78BFF'];
+    let out = '<div class="confetti" aria-hidden="true">';
+    for (let i = 0; i < 28; i++) out += '<i style="left:' + ((i * 37) % 100) + '%;background:' + cols[i % 6] + ';animation-delay:' + (((i * 37) % 26) / 10) + 's;animation-duration:' + (2.2 + ((i * 7) % 10) / 10) + 's"></i>';
+    return out + '</div>';
   }
 
   function heartsScreen() {
     const he = state.hearts;
     const host = state.me.isHost;
     const wins = state.room.heartsWins;
+    const done = he.step === 'done';
+    const mine = !done && he.current === state.me.id;
+    const cur = player(he.current);
+    const idx = he.order.indexOf(he.current);
+    const nextId = he.order.length > 1 ? he.order[(idx + 1) % he.order.length] : null;
+    const upNext = !done && !mine && nextId === state.me.id;
     const header = '<div class="row between">' + gameTag('hearts', '3 of Hearts · Round ' + he.round) + '<div class="row" style="gap:8px">' + lobbyButton() + muteButton() + '</div></div>';
-    if (he.step === 'done') {
-      const w = player(he.winnerId);
+    let banner;
+    if (done) {
       const me = he.winnerId === state.me.id;
+      banner = '<div class="win-banner" data-key="win' + he.round + '"><b>' + (me ? 'YOU FOUND THE 3' : esc((player(he.winnerId) || { name: 'Someone' }).name).toUpperCase() + ' FOUND THE 3') + '<span style="color:var(--heart)">' + SUIT.H + '</span>!</b><span>Found on flip ' + he.drawn + ' of ' + he.deckSize + '</span></div>';
+    } else if (mine) {
+      banner = '<div class="myturn" data-key="mine' + he.drawn + '"><span class="hand">' + icon('hand', 34, 2.2) + '</span><div><b>YOUR TURN!</b><span>' + (he.table === 'messy' ? 'Drag cards around, tap one to flip it' : 'Tap any card to flip it') + '</span></div></div>';
+    } else {
+      banner = '<div class="theirturn">' + (cur ? avatar(cur, 'lg') : '') + '<div><b>' + (cur ? esc(cur.name) + ' is flipping…' : 'Waiting…') + '</b><span>Cards are locked till your turn</span></div></div>' +
+        (upNext ? '<div class="upnext">You\u2019re up next. Get ready!</div>' : '');
+    }
+    const order = '<div class="row wrap" style="gap:6px">' + he.order.map((id, i) => {
+      const p = player(id);
+      return '<span class="spk' + (!done && i === idx ? ' now' : '') + '">' + avatar(p) + esc(nameOf(id)) + '</span>';
+    }).join('') + '</div>';
+    const table = he.table === 'messy' ? pileTable(he, mine) : deckGrid(he, mine);
+    let footer;
+    if (done) {
       const tally = state.room.players
         .filter((p) => wins[p.id])
         .sort((a, b) => wins[b.id] - wins[a.id])
         .map((p) => '<span class="chip" style="box-shadow:none">' + avatar(p) + '<span class="name">' + esc(nameOf(p.id)) + '</span><b class="display" style="font-size:18px;margin-left:4px">' + wins[p.id] + '</b></span>')
         .join('');
-      return '<div class="screen">' + offlineBar() + header +
-        '<div class="col center" style="gap:14px;padding-top:8px">' +
-          '<span class="label rise">' + (me ? 'Look at you!' : 'We have a winner') + '</span>' +
-          '<div style="position:relative;margin-top:34px">' + crownSvg() +
-            '<div class="big-heart-card"><span class="c tl">3<br>' + SUIT.H + '</span><span class="mid">' + SUIT.H + '</span><span class="c br">3<br>' + SUIT.H + '</span></div>' +
-          '</div>' +
-          '<div class="display rise" style="font-size:32px;text-align:center;animation-delay:.3s">' + esc(me ? 'You drew' : (w ? w.name : 'Someone') + ' drew') + '<br>the 3 of Hearts!</div>' +
-          '<div class="muted rise" style="animation-delay:.4s">Found on card ' + he.drawn + ' of ' + he.deckSize + '</div>' +
-        '</div>' +
-        (tally ? '<section class="card flat col" style="padding:12px"><div style="font-weight:900;font-size:14px">Tonight\u2019s wins</div><div class="wins">' + tally + '</div></section>' : '') +
-        '<div class="grow"></div>' +
+      footer = (tally ? '<section class="card flat col" style="padding:12px"><div style="font-weight:900;font-size:14px">Tonight\u2019s wins</div><div class="row wrap" style="gap:6px">' + tally + '</div></section>' : '') +
         (host
           ? '<div class="row"><button class="btn light pop" style="flex:1;font-size:18px" data-act="toLobbyNow">Lobby</button><button class="btn pop" style="flex:2;font-size:22px;box-shadow:5px 5px 0 var(--pink)" data-act="heartsAgain">Deal again</button></div>'
-          : '<div class="display center" style="font-size:20px">Host is dealing again…</div>') +
-      '</div>';
+          : '<div class="display center" style="font-size:20px">Host is dealing again…</div>');
+    } else {
+      footer = '<div class="center small">' + he.drawn + ' of ' + he.deckSize + ' cards flipped</div>' +
+        (host && !mine && cur ? '<button class="mini pop" style="align-self:center" data-act="skipDrawer">Skip ' + esc(cur.name) + '\u2019s turn</button>' : '');
     }
-    const cur = player(he.current);
-    const mine = he.current === state.me.id;
-    const idx = he.order.indexOf(he.current);
-    const banner = mine
-      ? '<div class="turn-banner mine" data-key="mine' + he.drawn + '">' + icon('hand', 30, 2.2) + 'Your turn! Pick a card</div>'
-      : '<div class="turn-banner theirs">' + (cur ? avatar(cur) + esc(cur.name) + ' is drawing…' : 'Waiting…') + '</div>';
-    return '<div class="screen">' + offlineBar() + header +
-      '<div><h1 class="display h1">Find the 3<span style="color:var(--heart)">' + SUIT.H + '</span></h1><div class="muted" style="font-size:15px">Flip one card on your turn. Whoever finds the 3 of hearts wins.</div></div>' +
-      banner +
-      '<div class="row wrap" style="gap:8px">' + he.order.map((id, i) => {
-        const p = player(id);
-        return '<span class="spk' + (i === idx ? ' now' : '') + '">' + avatar(p) + esc(nameOf(id)) + '</span>';
-      }).join('') + '</div>' +
+    return '<div class="screen' + (mine ? ' turn-on' : '') + '">' + offlineBar() + (mine ? '<div class="turn-frame" aria-hidden="true"></div>' : '') + (done ? confetti() : '') + header +
+      banner + order +
       (!he.playing ? '<div class="card dashed center" style="font-weight:900">You joined mid-round. You\u2019re in from the next deal.</div>' : '') +
-      deckGrid(he, mine) +
-      '<div class="center small">' + he.drawn + ' of ' + he.deckSize + ' cards flipped</div>' +
-      '<div class="grow"></div>' +
-      (host && !mine && cur ? '<button class="mini pop" style="align-self:center" data-act="skipDrawer">Skip ' + esc(cur.name) + '\u2019s turn</button>' : '') +
+      table + footer +
     '</div>';
   }
 
@@ -935,54 +1040,108 @@
     return '<span class="initial" style="' + (big ? 'font-size:72px;' : '') + '">' + esc(letter) + '</span>';
   }
 
+  const NOTE_LABEL = { yes: 'Yes', no: 'No', maybe: 'Kind of' };
+  const NOTE_BG = { yes: 'var(--mint)', no: 'var(--tomato)', maybe: 'var(--yellow)' };
+
+  function forehead(person) {
+    if (!person) return '<span class="sticker">Someone who left</span>';
+    if (person.hasImage) {
+      return '<span class="sticker pic"><img src="' + esc(imgUrl(person.id)) + '" alt="' + esc(person.name || 'Photo') + '">' + (person.name ? '<b>' + esc(person.name) + '</b>' : '') + '</span>';
+    }
+    return '<span class="sticker">' + esc(person.name || 'Photo') + '</span>';
+  }
+
+  function whoFinal(wa) {
+    const host = state.me.isHost;
+    const list = wa.final || [];
+    const placed = list.filter((f) => f.place);
+    const podium = [placed[1], placed[0], placed[2]];
+    const heights = [96, 130, 70];
+    const bgs = ['#E8E2D4', 'var(--yellow)', 'var(--pink)'];
+    const nums = [2, 1, 3];
+    const pod = '<div class="podium">' + podium.map((f, i) => {
+      if (!f) return '<div></div>';
+      const p = player(f.playerId);
+      return '<div class="step rise" style="animation-delay:' + [0.25, 0, 0.4][i] + 's">' +
+        (nums[i] === 1 ? crownSvg().replace('position:absolute;top:-48px;left:50%;margin-left:-40px', 'width:44px;height:33px') : '') +
+        avatar(p, 'lg') + '<b>' + esc(nameOf(f.playerId)) + '</b><span>was ' + esc(f.person && f.person.name ? f.person.name : 'a photo') + '</span>' +
+        '<div class="block" style="height:' + heights[i] + 'px;background:' + bgs[i] + '">' + nums[i] + '</div></div>';
+    }).join('') + '</div>';
+    const rest = list.slice(3).map((f) => {
+      const p = player(f.playerId);
+      return '<div class="final-row rise"><span class="display" style="font-size:22px;width:30px">' + (f.place || '–') + '</span>' + avatar(p) + '<b style="flex:1">' + esc(nameOf(f.playerId)) + '</b><span class="muted">' + (f.place ? 'was ' : 'didn\u2019t get ') + esc(f.person && f.person.name ? f.person.name : 'a photo') + '</span></div>';
+    }).join('');
+    return '<h1 class="display h1" style="text-align:center">Final order</h1>' + pod + rest +
+      '<div class="grow"></div>' +
+      (host
+        ? '<div class="row"><button class="btn light pop" style="flex:1;font-size:18px" data-act="toLobbyNow">Lobby</button><button class="btn pop" style="flex:2;font-size:21px;box-shadow:5px 5px 0 var(--grape)" data-act="whoAgain">New round</button></div>'
+        : '<div class="center muted">The host starts a new round.</div>');
+  }
+
   function whoamiScreen() {
     const wa = state.whoami;
     const host = state.me.isHost;
-    const total = wa.others.length + (wa.playing ? 1 : 0);
-    const solvedCount = wa.solved.length;
     const header = '<div class="row between">' + gameTag('whoami', 'Guess Who · Round ' + wa.round) + '<div class="row" style="gap:8px">' + lobbyButton() + muteButton() + '</div></div>';
+    if (wa.done) return '<div class="screen">' + offlineBar() + confetti() + header + whoFinal(wa) + '</div>';
+    const solvedMe = wa.solved.includes(state.me.id);
     let meCard = '';
     if (!wa.playing) {
       meCard = '<div class="card dashed center" style="font-weight:900">You joined mid-round. You\u2019ll get someone next round. Help the others guess!</div>';
-    } else if (wa.me.hidden) {
+    } else if (wa.me && wa.me.hidden) {
       const sure = ui.confirm === 'gotit';
-      meCard = '<section class="me-card">' +
-        '<div class="mystery"><span>?</span></div>' +
-        '<div class="info"><div class="display" style="font-size:26px">Who am I?</div>' +
-          '<div class="muted" style="font-size:13px">Everyone can see it but you. On your turn, ask a yes or no question.</div>' +
-          '<button class="mini pop' + (sure ? ' yellow' : '') + '" style="align-self:flex-start" data-act="gotIt">' + (sure ? 'Sure? Tap to reveal' : icon('check', 18, 3) + 'I guessed it!') + '</button>' +
+      meCard = '<section class="me-card"><div class="mystery"><span>?</span></div>' +
+        '<div class="info"><div class="display" style="font-size:24px">Your forehead</div>' +
+          '<div class="muted" style="font-size:13px">Everyone sees it but you. Ask yes or no questions.</div>' +
+          '<button class="mini pop' + (sure ? ' yellow' : '') + '" style="align-self:flex-start" data-act="gotIt">' + (sure ? 'Sure? Tap to reveal' : icon('check', 18, 3) + 'I figured it out!') + '</button>' +
         '</div></section>';
     } else {
-      const me = wa.me;
-      const mine = player(state.me.id);
-      meCard = '<section class="me-card">' +
-        '<div class="known" style="background:' + esc(mine ? mine.color : '#FFD23F') + '">' + personPic(me, mine, true) + '</div>' +
-        '<div class="info"><span class="label">' + (wa.solved.includes(state.me.id) ? 'You got it! You are' : 'You were') + '</span>' +
-          '<div class="display" style="font-size:30px;line-height:1.05;overflow-wrap:anywhere">' + esc(me.name || 'This one!') + '</div>' +
-          (wa.solved.includes(state.me.id) ? '<span class="pill" style="align-self:flex-start;background:var(--mint)">' + icon('check', 14, 3.5) + ' Guessed</span>' : '') +
-        '</div></section>';
+      const place = wa.solved.indexOf(state.me.id) + 1;
+      meCard = '<section class="solved-card popin"><span class="place">#' + place + '</span><div><span class="label">You got it! You were</span>' +
+        '<div class="display" style="font-size:30px;line-height:1.05;overflow-wrap:anywhere">' + esc(wa.me && wa.me.name ? wa.me.name : 'This one!') + '</div>' +
+        '<span style="font-weight:800;font-size:13px">Help the others figure theirs out!</span></div></section>';
     }
-    const tiles = wa.others.map((o) => {
-      const p = player(o.playerId);
-      const solved = wa.solved.includes(o.playerId);
-      return '<div class="person" data-key="' + esc(o.playerId + ':' + (o.person ? o.person.id : '')) + '">' +
-        '<div class="pic" style="background:' + esc(p ? p.color : '#fff') + '">' + personPic(o.person, p) + '</div>' +
-        (solved ? '<span class="got">' + icon('check', 12, 3.5) + ' got it</span>' : '') +
-        (o.addedByMe ? '<span class="mine">you added</span>' : '') +
-        '<div class="pname">' + esc(o.person && o.person.name ? o.person.name : 'Photo only') + '</div>' +
-        '<div class="holder">' + avatar(p) + '<span>' + esc(p ? p.name : 'Someone') + '\u2019s forehead</span></div>' +
-      '</div>';
-    }).join('');
+    const tab = ui.whoTab === 'notes' && wa.playing ? 'notes' : 'all';
+    const left = wa.others.filter((o) => !wa.solved.includes(o.playerId));
+    const tabs = wa.playing
+      ? '<div class="seg tabs" role="tablist"><button role="tab" class="' + (tab === 'all' ? 'on' : '') + '" data-act="whoTab" data-tab="all">Still guessing (' + left.length + ')</button><button role="tab" class="' + (tab === 'notes' ? 'on' : '') + '" data-act="whoTab" data-tab="notes">My notes (' + wa.notes.length + ')</button></div>'
+      : '';
+    let body;
+    if (tab === 'notes') {
+      const has = !!ui.noteQ.trim();
+      body = '<section class="card flat col notes" style="padding:12px;gap:10px">' +
+        '<div class="row between"><label for="noteq" class="display" style="font-size:20px">What I asked</label><span class="small" style="color:var(--muted)">Only you see this</span></div>' +
+        '<input id="noteq" class="field" data-model="noteQ" value="' + esc(ui.noteQ) + '" maxlength="80" placeholder="e.g. Am I an actor?" autocomplete="off">' +
+        '<div class="grid3" style="gap:8px">' + ['yes', 'no', 'maybe'].map((a) =>
+          '<button class="mini pop" style="justify-content:center;min-height:44px;background:' + NOTE_BG[a] + '" data-act="addNote" data-a="' + a + '"' + dis(!has) + '>' + NOTE_LABEL[a] + '</button>').join('') + '</div>' +
+        (wa.notes.length
+          ? '<div class="col" style="gap:4px">' + wa.notes.slice().reverse().map((n) =>
+            '<div class="note-row" data-key="n' + esc(n.id) + '"><span>' + esc(n.q) + '</span><span class="row" style="gap:6px"><b style="background:' + NOTE_BG[n.a] + '">' + NOTE_LABEL[n.a] + '</b><button class="x" data-act="removeNote" data-id="' + esc(n.id) + '" aria-label="Delete note">×</button></span></div>').join('') + '</div>'
+          : '<div class="muted">Write each question you ask and what they answered.</div>') +
+      '</section>';
+    } else {
+      body = (left.length
+        ? '<div class="col" style="gap:8px">' + left.map((o) => {
+          const p = player(o.playerId);
+          return '<div class="fh-row" data-key="' + esc(o.playerId + ':' + (o.person ? o.person.id : '')) + '">' +
+            '<div class="who-col">' + avatar(p, 'lg') + '<b>' + esc(p ? p.name : 'Someone') + '</b></div>' +
+            '<div class="col" style="gap:4px;flex:1;min-width:0"><span class="muted" style="font-size:12px">' + esc(p ? p.name : 'Their') + '\u2019s forehead says</span>' + forehead(o.person) + '</div>' +
+            (o.addedByMe ? '<span class="mine-tag">you added</span>' : '') +
+          '</div>';
+        }).join('') + '</div>'
+        : '<div class="card dashed center" style="font-weight:900">Everyone else figured it out!</div>') +
+        (wa.solved.length
+          ? '<div class="row wrap" style="gap:6px"><span style="font-weight:900;font-size:13px">Figured out:</span>' + wa.solved.map((id, i) =>
+            '<span class="done-chip popin" data-key="d' + esc(id) + '"><i>' + (i + 1) + '</i>' + esc(nameOf(id)) + '</span>').join('') + '</div>'
+          : '');
+    }
     const sureAll = ui.confirm === 'revealAll';
     return '<div class="screen">' + offlineBar() + header +
-      meCard +
-      '<div class="row between"><h2 class="display h2">Everyone else</h2><span style="font-weight:900;font-size:14px">' + solvedCount + ' of ' + total + ' guessed</span></div>' +
-      (tiles ? '<div class="people-grid">' + tiles + '</div>' : '<div class="muted">No one else is playing this round.</div>') +
+      '<div class="center small" style="margin-top:-6px">' + wa.solved.length + ' of ' + wa.total + ' figured out</div>' +
+      meCard + tabs + body +
       '<div class="grow"></div>' +
       (host
-        ? '<div class="row"><button class="btn light pop" style="flex:1;font-size:17px' + (sureAll ? ';background:var(--yellow)' : '') + '" data-act="revealAll"' + dis(wa.revealAll) + '>' + (wa.revealAll ? 'Revealed' : sureAll ? 'Sure? Tap again' : 'Reveal all') + '</button>' +
-            '<button class="btn pop" style="flex:2;font-size:21px;box-shadow:5px 5px 0 var(--grape)" data-act="whoAgain">New round</button></div>'
-        : '<div class="center muted">The guessing happens out loud. The host starts a new round.</div>') +
+        ? '<button class="btn light pop" style="font-size:18px' + (sureAll ? ';background:var(--yellow)' : '') + '" data-act="revealAll">' + (sureAll ? 'Sure? Ends the round for everyone' : 'End round · show the order') + '</button>'
+        : '<div class="center muted">Guessing happens out loud. When everyone\u2019s figured out, you\u2019ll see who won.</div>') +
     '</div>';
   }
 
@@ -1149,6 +1308,8 @@
     imposters(el) { send('setImposters', { count: state.room.settings.imposters + Number(el.dataset.d) }); },
     seconds(el) { send('setTurnSeconds', { seconds: Number(el.dataset.s) }); },
     deck(el) { send('setDeck', { deck: el.dataset.deck }); },
+    table(el) { send('setTable', { table: el.dataset.table }); },
+    decks(el) { send('setDecks', { count: state.room.settings.decks + Number(el.dataset.d) }); },
     addWord() {
       const text = ui.word.trim();
       if (!text) return;
@@ -1229,31 +1390,26 @@
     toLobbyNow() { send('toLobby'); },
 
     // Imposter
-    ready() { send('ready'); },
     startTalk() { send('startTalk'); },
     nextSpeaker() { send('nextSpeaker'); },
     talkTimer() { send('talkTimer'); },
-    reveal() { send('reveal'); },
-    verdict(el) { send('verdict', { result: el.dataset.result }); },
+    startVote() { send('startVote'); },
+    voteSel(el) {
+      ui.voteSel = { id: el.dataset.id, round: state.imposter.voteRound };
+      render();
+    },
+    castVote() {
+      const v = ui.voteSel;
+      if (!v || v.round !== state.imposter.voteRound) return;
+      send('vote', { playerId: v.id });
+    },
+    keepTalking() { send('keepTalking'); },
     newRound() { send('newRound'); },
 
     // Charades
-    pickActor(el) {
-      Sound.play('pop');
-      send('pickActor', { playerId: el.dataset.id });
-    },
-    randomActor() {
-      const team = teamOf(state.charades.teamTurn);
-      if (!team.members.length) return;
-      Sound.play('shuffle');
-      send('pickActor', { playerId: team.members[Math.floor(Math.random() * team.members.length)] });
-    },
     startTurn() { send('startTurn'); },
     mark(el) { send('mark', { result: el.dataset.result }); },
-    fixCall(el) {
-      if (!state.me.isHost) return;
-      send('fixCall', { index: Number(el.dataset.i) });
-    },
+    fixCall(el) { send('fixCall', { index: Number(el.dataset.i) }); },
     nextTurn() { send('nextTurn'); },
     endGame() { send('endGame'); },
     rematch() { send('rematch'); },
@@ -1273,6 +1429,22 @@
       send('revealAll');
     },
     whoAgain() { send('whoAgain'); },
+    whoTab(el) {
+      ui.whoTab = el.dataset.tab;
+      render();
+      if (ui.whoTab === 'notes') focusSoon('noteq');
+    },
+    async addNote(el) {
+      const q = ui.noteQ.trim();
+      if (!q) return;
+      ui.noteQ = '';
+      render();
+      const ok = await send('addNote', { q, a: el.dataset.a });
+      if (!ok) ui.noteQ = q;
+      render();
+      focusSoon('noteq');
+    },
+    removeNote(el) { send('removeNote', { noteId: el.dataset.id }); },
   };
 
   function focusSoon(id) {
@@ -1363,6 +1535,55 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) stopPeek();
   });
+
+  // Messy pile (3 of Hearts): drag cards around on your own phone, tap one to flip it on your turn.
+  let drag = null;
+  root.addEventListener('pointerdown', (e) => {
+    const el = e.target.closest('[data-pc]');
+    if (!el || !state || !state.hearts || !ui.pile) return;
+    const area = el.closest('[data-pile]');
+    if (!area) return;
+    const i = Number(el.dataset.pc);
+    const pos = ui.pile.pos[i];
+    if (!pos) return;
+    e.preventDefault();
+    try { el.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    const rect = area.getBoundingClientRect();
+    pos.z = ++ui.pile.top;
+    el.style.zIndex = pos.z;
+    drag = { el, i, id: e.pointerId, sx: e.clientX, sy: e.clientY, fx: pos.fx, fy: pos.fy, w: Math.max(1, rect.width - 64), h: Math.max(1, rect.height - 90), moved: false };
+  });
+  root.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.sx;
+    const dy = e.clientY - drag.sy;
+    if (!drag.moved && Math.hypot(dx, dy) < 7) return;
+    drag.moved = true;
+    const pos = ui.pile.pos[drag.i];
+    pos.fx = Math.min(1.05, Math.max(-0.05, drag.fx + dx / drag.w));
+    pos.fy = Math.min(1.05, Math.max(-0.05, drag.fy + dy / drag.h));
+    drag.el.classList.add('drag');
+    drag.el.style.left = 'calc((100% - 64px) * ' + pos.fx.toFixed(4) + ')';
+    drag.el.style.top = 'calc((100% - 90px) * ' + pos.fy.toFixed(4) + ')';
+  });
+  function endDrag(e) {
+    if (!drag || (e && e.pointerId !== drag.id)) return;
+    const d = drag;
+    drag = null;
+    d.el.classList.remove('drag');
+    if (!d.moved && e && e.type === 'pointerup') {
+      const he = state && state.hearts;
+      const card = he && he.cards[d.i];
+      if (he && he.step === 'draw' && he.current === state.me.id && card && !card.rank) {
+        Sound.unlock();
+        send('draw', { index: d.i });
+        return;
+      }
+    }
+    render();
+  }
+  root.addEventListener('pointerup', endDrag);
+  root.addEventListener('pointercancel', endDrag);
 
   // Clock: redraw timers and play countdown sounds (Charades only).
   setInterval(() => {
