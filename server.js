@@ -7,7 +7,7 @@ const { createStore, GameError } = require('./rooms');
 
 // Works both in this repo layout (server/ + public/) and in a flat deploy copy.
 const PUBLIC_DIR = [path.join(__dirname, 'public'), path.join(__dirname, '..', 'public')].find((d) => fs.existsSync(d)) || __dirname;
-const STATIC_FILES = new Set(['index.html', 'styles.css', 'app.js', 'sound.js', 'icon.svg']);
+const STATIC_FILES = new Set(['index.html', 'styles.css', 'app.js', 'i18n.js', 'sound.js', 'icon.svg']);
 const MAX_BODY = 400 * 1024; // Guess Who pictures are shrunk on the phone first
 const TYPES = {
   '.html': 'text/html; charset=utf-8',

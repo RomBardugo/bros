@@ -2,7 +2,40 @@
   'use strict';
 
   const Sound = window.BrosSound;
+  const I18N = window.BrosI18n;
   const root = document.getElementById('app');
+
+  // ---------- language (each phone picks its own) ----------
+
+  let lang = I18N.load();
+  // Looks up the Hebrew for an English string; {name} slots are filled in after, as given (escape them first).
+  function T(en, vars) {
+    let s = lang === 'he' && I18N.HE[en] != null ? I18N.HE[en] : en;
+    if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] != null ? vars[k] : m));
+    return s;
+  }
+  // Server messages are English; translate the ones we know.
+  function TM(msg) {
+    if (lang !== 'he' || msg == null) return msg;
+    if (I18N.HE[msg] != null) return I18N.HE[msg];
+    for (const [re, he] of I18N.PATTERNS) {
+      const m = re.exec(msg);
+      if (m) return he.replace(/\$(\d)/g, (x, i) => m[i]);
+    }
+    return msg;
+  }
+  // Pick the word in this phone's language when the server sent both.
+  const loc = (en, he) => (lang === 'he' && he ? he : en);
+  const teamName = (t) => T(t.name);
+  function applyLang() {
+    const html = document.documentElement;
+    html.lang = lang;
+    html.dir = lang === 'he' ? 'rtl' : 'ltr';
+    document.title = T('Bros — game night on every phone');
+  }
+  function langButton() {
+    return '<button class="mini lang-btn pop" data-act="lang" lang="' + (lang === 'he' ? 'en' : 'he') + '" aria-label="' + (lang === 'he' ? 'Switch to English' : 'החלפה לעברית') + '">' + (lang === 'he' ? 'English' : 'עברית') + '</button>';
+  }
 
   const VIBES = [
     { mark: ':)', label: 'Chill' },
@@ -70,7 +103,7 @@
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const now = () => Date.now() + offset;
   const secondsLeft = (endsAt) => Math.max(0, Math.ceil((endsAt - now()) / 1000));
-  const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+  const plural = (n, word) => (lang === 'he' ? I18N.plural(n, word) : n + ' ' + word + (n === 1 ? '' : 's'));
   const imgUrl = (id) => '/api/rooms/' + session.code + '/images/' + encodeURIComponent(id) + '?token=' + encodeURIComponent(session.token);
 
   // ---------- server ----------
@@ -302,8 +335,9 @@
       { icon: 'done', title: 'Guess it', text: 'Think you know? Tap \u201cI figured it out!\u201d to check.' },
     ],
   };
+  const DIR_ICONS = { back: 1, next: 1, prev: 1 };
   function icon(name, size, width) {
-    return '<svg width="' + (size || 22) + '" height="' + (size || 22) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (width || 2.6) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[name] + '</svg>';
+    return '<svg' + (DIR_ICONS[name] ? ' class="dir"' : '') + ' width="' + (size || 22) + '" height="' + (size || 22) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (width || 2.6) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[name] + '</svg>';
   }
   const PLAY = '<svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z"/></svg>';
   const PAUSE = '<svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
@@ -317,8 +351,8 @@
   }
   function nameOf(id) {
     const p = player(id);
-    if (!p) return 'Someone';
-    return state && p.id === state.me.id ? 'You' : p.name;
+    if (!p) return T('Someone');
+    return state && p.id === state.me.id ? T('You') : p.name;
   }
   function dis(cond) {
     return cond ? ' disabled' : '';
@@ -331,23 +365,23 @@
   }
   function muteButton() {
     const m = Sound.isMuted();
-    return '<button class="icon-btn square pop" data-act="mute" aria-label="' + (m ? 'Turn sound on' : 'Mute sound') + '">' + icon(m ? 'muted' : 'sound', 20, 2.4) + '</button>';
+    return '<button class="icon-btn square pop" data-act="mute" aria-label="' + (m ? T('Turn sound on') : T('Mute sound')) + '">' + icon(m ? 'muted' : 'sound', 20, 2.4) + '</button>';
   }
   function lobbyButton() {
     if (!state.me.isHost) return '';
     const sure = ui.confirm === 'lobby';
     return sure
-      ? '<button class="mini yellow pop" data-act="toLobby">Sure? Tap again</button>'
-      : '<button class="icon-btn square pop" data-act="toLobby" aria-label="Back to lobby">' + icon('home', 20, 2.4) + '</button>';
+      ? '<button class="mini yellow pop" data-act="toLobby">' + T('Sure? Tap again') + '</button>'
+      : '<button class="icon-btn square pop" data-act="toLobby" aria-label="' + T('Back to lobby') + '">' + icon('home', 20, 2.4) + '</button>';
   }
   function offlineBar() {
-    return session && !online ? '<div class="offline-bar">Reconnecting…</div>' : '';
+    return session && !online ? '<div class="offline-bar">' + T('Reconnecting…') + '</div>' : '';
   }
   function waitingDots(text) {
     return '<div class="col center"><div class="dots" aria-hidden="true"><span></span><span></span><span></span></div><div class="display" style="font-size:22px">' + esc(text) + '</div></div>';
   }
   function helpButton(game) {
-    return '<button class="help-btn pop" data-act="help" data-game="' + game + '" aria-label="How to play ' + esc(GAMES[game].name) + '">?</button>';
+    return '<button class="help-btn pop" data-act="help" data-game="' + game + '" aria-label="' + T('How to play {game}', { game: esc(T(GAMES[game].name)) }) + '">?</button>';
   }
   function gameTag(game, text) {
     return '<span class="row" style="gap:10px;min-width:0"><span class="tag tilt-l" style="background:' + GAMES[game].color + '">' + esc(text) + '</span>' + helpButton(game) + '</span>';
@@ -363,21 +397,21 @@
     return '<div class="overlay dim help-wrap" data-act="helpBackdrop" data-key="help-' + h.game + '">' +
       '<div class="help-card" role="dialog" aria-modal="true" aria-labelledby="help-title">' +
         '<div class="help-head" style="background:' + g.color + '">' +
-          '<div><div class="label" style="font-size:12px">How to play</div><div class="display" style="font-size:28px">' + esc(g.name) + '</div></div>' +
-          '<button class="icon-btn square pop" style="background:#fff" data-act="helpClose" aria-label="Close">' + icon('close', 18, 3) + '</button>' +
+          '<div><div class="label" style="font-size:12px">' + T('How to play') + '</div><div class="display" style="font-size:28px">' + esc(T(g.name)) + '</div></div>' +
+          '<button class="icon-btn square pop" style="background:#fff" data-act="helpClose" aria-label="' + T('Close') + '">' + icon('close', 18, 3) + '</button>' +
         '</div>' +
         '<div class="help-body" data-key="hs' + i + '">' +
           '<div class="help-pic" style="background:' + g.color + '">' + icon(s.icon, 64, 2) + '<span>' + (i + 1) + '</span></div>' +
-          '<div class="label" style="color:var(--muted)">Step ' + (i + 1) + ' of ' + steps.length + '</div>' +
-          '<h2 class="display" id="help-title" style="font-size:32px;line-height:1.05">' + esc(s.title) + '</h2>' +
-          '<p class="help-text">' + esc(s.text) + '</p>' +
+          '<div class="label" style="color:var(--muted)">' + T('Step {n} of {total}', { n: i + 1, total: steps.length }) + '</div>' +
+          '<h2 class="display" id="help-title" style="font-size:32px;line-height:1.05">' + esc(T(s.title)) + '</h2>' +
+          '<p class="help-text">' + esc(T(s.text)) + '</p>' +
         '</div>' +
         '<div class="help-foot">' +
-          '<button class="help-arrow back pop" data-act="helpStep" data-d="-1" aria-label="Previous step"' + dis(i === 0) + '>' + icon('prev', 26, 3) + '</button>' +
+          '<button class="help-arrow back pop" data-act="helpStep" data-d="-1" aria-label="' + T('Previous step') + '"' + dis(i === 0) + '>' + icon('prev', 26, 3) + '</button>' +
           '<div class="help-dots" aria-hidden="true">' + steps.map((_, k) => '<span class="' + (k === i ? 'on' : '') + '" style="' + (k < i ? 'background:' + g.color : '') + '"></span>').join('') + '</div>' +
           (last
-            ? '<button class="help-done pop" data-act="helpClose">Got it!</button>'
-            : '<button class="help-arrow pop" data-act="helpStep" data-d="1" aria-label="Next step">' + icon('next', 26, 3) + '</button>') +
+            ? '<button class="help-done pop" data-act="helpClose">' + T('Got it!') + '</button>'
+            : '<button class="help-arrow pop" data-act="helpStep" data-d="1" aria-label="' + T('Next step') + '">' + icon('next', 26, 3) + '</button>') +
         '</div>' +
       '</div>' +
     '</div>';
@@ -388,25 +422,25 @@
   function homeScreen() {
     const ready = ui.code.length === 4;
     const stickers = GAME_ORDER.map((g, i) =>
-      '<span class="tag float" style="--r:' + (i % 2 ? 2 : -3) + 'deg;animation-delay:' + (i * 0.4) + 's;background:' + GAMES[g].color + ';box-shadow:none">' + icon(GAMES[g].icon, 20, 2.2) + esc(GAMES[g].name) + '</span>'
+      '<span class="tag float" style="--r:' + (i % 2 ? 2 : -3) + 'deg;animation-delay:' + (i * 0.4) + 's;background:' + GAMES[g].color + ';box-shadow:none">' + icon(GAMES[g].icon, 20, 2.2) + esc(T(GAMES[g].name)) + '</span>'
     ).join('');
     return '<div class="screen">' +
-      '<div class="logo"><span>Bros</span></div>' +
-      '<p class="lead">Grab your phones.<br>It\'s game night.</p>' +
+      '<div class="row between" style="align-items:flex-start"><div class="logo"><span>Bros</span></div>' + langButton() + '</div>' +
+      '<p class="lead">' + T('Grab your phones.<br>It\'s game night.') + '</p>' +
       '<section class="join-card">' +
-        '<label for="code" class="display h2">Join the crew</label>' +
+        '<label for="code" class="display h2">' + T('Join the crew') + '</label>' +
         '<div class="row">' +
-          '<input id="code" class="field code-field" data-model="code" data-enter="goJoin" value="' + esc(ui.code) + '" maxlength="4" placeholder="BRO CODE" autocomplete="off" autocapitalize="characters" spellcheck="false">' +
-          '<button class="go pop" data-act="goJoin"' + dis(!ready || ui.busy) + '>Go!</button>' +
+          '<input id="code" class="field code-field" data-model="code" data-enter="goJoin" value="' + esc(ui.code) + '" maxlength="4" placeholder="' + T('BRO CODE') + '" dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false">' +
+          '<button class="go pop" data-act="goJoin"' + dis(!ready || ui.busy) + '>' + T('Go!') + '</button>' +
         '</div>' +
-        '<div class="small">' + (ready ? 'Locked in. Hit Go!' : 'Ask the host for the 4-letter code') + '</div>' +
+        '<div class="small">' + (ready ? T('Locked in. Hit Go!') : T('Ask the host for the 4-letter code')) + '</div>' +
       '</section>' +
       '<section class="card col">' +
-        '<div><h2 class="display h2">Hosting tonight?</h2><div class="muted">One room, one code. Pick games inside.</div></div>' +
-        '<div class="row wrap" aria-label="Games in Bros">' + stickers + '</div>' +
+        '<div><h2 class="display h2">' + T('Hosting tonight?') + '</h2><div class="muted">' + T('One room, one code. Pick games inside.') + '</div></div>' +
+        '<div class="row wrap" aria-label="' + T('Games in Bros') + '">' + stickers + '</div>' +
       '</section>' +
       '<div class="grow"></div>' +
-      '<button class="btn pop" data-act="create">' + icon('plus', 24, 3) + 'Create a room</button>' +
+      '<button class="btn pop" data-act="create">' + icon('plus', 24, 3) + T('Create a room') + '</button>' +
     '</div>';
   }
 
@@ -415,32 +449,32 @@
     const vibe = VIBES[ui.vibe] || VIBES[0];
     return '<div class="screen">' +
       '<div class="row between">' +
-        '<button class="icon-btn pop" data-act="home" aria-label="Back">' + icon('back') + '</button>' +
-        '<div style="font-weight:900;font-size:15px">' + (ui.mode === 'create' ? 'Hosting a new room' : 'Joining <span class="display" style="font-size:20px;letter-spacing:2px">' + esc(ui.code) + '</span>') + '</div>' +
+        '<button class="icon-btn pop" data-act="home" aria-label="' + T('Back') + '">' + icon('back') + '</button>' +
+        '<div class="row" style="gap:10px"><div style="font-weight:900;font-size:15px">' + (ui.mode === 'create' ? T('Hosting a new room') : T('Joining {code}', { code: '<span class="display" dir="ltr" style="font-size:20px;letter-spacing:2px">' + esc(ui.code) + '</span>' })) + '</div>' + langButton() + '</div>' +
       '</div>' +
       '<div class="nametag">' +
-        '<div class="top"><b>HELLO</b><span class="label">my name is</span></div>' +
+        '<div class="top"><b>' + T('HELLO') + '</b><span class="label">' + T('my name is') + '</span></div>' +
         '<div class="body">' +
-          '<label for="name" class="sr">Your name</label>' +
-          '<input id="name" data-model="name" data-enter="submitName" value="' + esc(ui.name) + '" maxlength="14" placeholder="tap to write" autocomplete="nickname" spellcheck="false">' +
+          '<label for="name" class="sr">' + T('Your name') + '</label>' +
+          '<input id="name" data-model="name" data-enter="submitName" value="' + esc(ui.name) + '" maxlength="14" placeholder="' + T('tap to write') + '" autocomplete="nickname" spellcheck="false">' +
           '<div class="face" aria-hidden="true">' + esc(vibe.mark) + '</div>' +
         '</div>' +
       '</div>' +
       '<div class="col">' +
-        '<h2 class="display h2">Pick your vibe</h2>' +
+        '<h2 class="display h2">' + T('Pick your vibe') + '</h2>' +
         '<div class="grid4">' + VIBES.map((v, i) =>
-          '<button class="vibe pop' + (i === ui.vibe ? ' sel' : '') + '" data-act="vibe" data-v="' + i + '" aria-pressed="' + (i === ui.vibe) + '"><b>' + esc(v.mark) + '</b><span>' + esc(v.label) + '</span></button>'
+          '<button class="vibe pop' + (i === ui.vibe ? ' sel' : '') + '" data-act="vibe" data-v="' + i + '" aria-pressed="' + (i === ui.vibe) + '"><b>' + esc(v.mark) + '</b><span>' + esc(T(v.label)) + '</span></button>'
         ).join('') + '</div>' +
       '</div>' +
       '<div class="grow"></div>' +
       '<button class="btn mint pop" data-act="submitName"' + dis(!name || ui.busy) + '>' +
-        (ui.busy ? 'One sec…' : !name ? 'Write your name' : ui.mode === 'create' ? 'Create the room' : 'Stick it on & join') +
+        (ui.busy ? T('One sec…') : !name ? T('Write your name') : ui.mode === 'create' ? T('Create the room') : T('Stick it on & join')) +
       '</button>' +
     '</div>';
   }
 
   function loadingScreen() {
-    return '<div class="screen center">' + offlineBar() + '<div class="grow"></div>' + waitingDots('Getting your seat…') + '<div class="grow"></div></div>';
+    return '<div class="screen center">' + offlineBar() + '<div class="grow"></div>' + waitingDots(T('Getting your seat…')) + '<div class="grow"></div></div>';
   }
 
   // ---------- lobby ----------
@@ -450,26 +484,26 @@
     const n = r.players.length;
     if (r.game === 'imposter') {
       const need = 3 - n;
-      if (need > 0) return { ok: false, hint: 'Need ' + plural(need, 'more bro') + ' to start' };
-      return { ok: true, hint: plural(n, 'bro') + ' ready · ' + plural(Math.min(r.settings.imposters, r.settings.maxImposters), 'imposter') };
+      if (need > 0) return { ok: false, hint: T('Need {more} to start', { more: plural(need, 'more bro') }) };
+      return { ok: true, hint: T('{bros} ready · {imps}', { bros: plural(n, 'bro'), imps: plural(Math.min(r.settings.imposters, r.settings.maxImposters), 'imposter') }) };
     }
     if (r.game === 'hearts') {
-      if (n < 2) return { ok: false, hint: 'Need 1 more bro to start' };
+      if (n < 2) return { ok: false, hint: T('Need 1 more bro to start') };
       const cards = r.settings.deck === 'full' ? r.settings.decks * 51 + 1 : n;
-      return { ok: true, hint: plural(n, 'bro') + ' · ' + cards + ' cards · ' + (r.settings.table === 'messy' ? 'messy pile' : 'rows') };
+      return { ok: true, hint: T('{bros} · {n} cards · {table}', { bros: plural(n, 'bro'), n: cards, table: r.settings.table === 'messy' ? T('messy pile') : T('rows') }) };
     }
     if (r.game === 'whoami') {
-      if (n < 2) return { ok: false, hint: 'Need 1 more bro to start' };
+      if (n < 2) return { ok: false, hint: T('Need 1 more bro to start') };
       const missing = n - r.poolCount;
-      if (missing > 0) return { ok: false, hint: 'Add ' + missing + ' more ' + (missing === 1 ? 'person' : 'people') + ' to the pool' };
-      return { ok: true, hint: plural(n, 'bro') + ' · ' + r.poolCount + ' people in the pool' };
+      if (missing > 0) return { ok: false, hint: missing === 1 ? T('Add 1 more person to the pool') : T('Add {n} more people to the pool', { n: missing }) };
+      return { ok: true, hint: T('{bros} · {n} people in the pool', { bros: plural(n, 'bro'), n: r.poolCount }) };
     }
     const unassigned = r.players.filter((p) => p.team == null || p.team >= r.teams.length).length;
-    if (unassigned) return { ok: false, hint: plural(unassigned, 'bro') + ' still need a team' };
+    if (unassigned) return { ok: false, hint: T('{bros} still need a team', { bros: plural(unassigned, 'bro') }) };
     const small = r.teams.find((t) => t.members.length < 2);
-    if (small) return { ok: false, hint: small.name + ' needs at least 2 bros' };
+    if (small) return { ok: false, hint: T('{team} needs at least 2 bros', { team: teamName(small) }) };
     const fill = Math.max(0, n * r.wordsPerPlayer - r.hatCount);
-    return { ok: true, hint: plural(n, 'bro') + ' · ' + r.teams.length + ' teams · ' + plural(r.hatCount, 'word') + (fill ? ' + extras' : '') };
+    return { ok: true, hint: T('{bros} · {n} teams · {words}', { bros: plural(n, 'bro'), n: r.teams.length, words: plural(r.hatCount, 'word') }) + (fill ? T(' + extras') : '') };
   }
 
   function crewChips() {
@@ -478,10 +512,10 @@
       const open = state.me.isHost && ui.kickId === p.id && p.id !== state.me.id;
       return '<span class="chip popin' + (p.connected ? '' : ' offline') + '" data-key="' + esc(p.id) + '">' +
         (state.me.isHost && p.id !== state.me.id
-          ? '<button class="chip-btn" data-act="kickToggle" data-id="' + esc(p.id) + '" aria-label="Options for ' + esc(p.name) + '" style="border:0;background:none;padding:0;display:inline-flex;align-items:center;gap:6px;font:inherit">' + avatar(p) + '<span class="name">' + esc(p.name) + '</span></button>'
-          : avatar(p) + '<span class="name">' + esc(p.id === state.me.id ? p.name + ' (you)' : p.name) + '</span>') +
-        (p.isHost ? '<span class="badge">HOST</span>' : '') +
-        (open ? '<button class="x" data-act="kick" data-id="' + esc(p.id) + '" aria-label="Remove ' + esc(p.name) + '">×</button>' : '') +
+          ? '<button class="chip-btn" data-act="kickToggle" data-id="' + esc(p.id) + '" aria-label="' + T('Options for {name}', { name: esc(p.name) }) + '" style="border:0;background:none;padding:0;display:inline-flex;align-items:center;gap:6px;font:inherit">' + avatar(p) + '<span class="name">' + esc(p.name) + '</span></button>'
+          : avatar(p) + '<span class="name">' + (p.id === state.me.id ? T('{name} (you)', { name: esc(p.name) }) : esc(p.name)) + '</span>') +
+        (p.isHost ? '<span class="badge">' + T('HOST') + '</span>' : '') +
+        (open ? '<button class="x" data-act="kick" data-id="' + esc(p.id) + '" aria-label="' + T('Remove {name}', { name: esc(p.name) }) + '">×</button>' : '') +
       '</span>';
     }).join('');
   }
@@ -490,15 +524,15 @@
     const r = state.room;
     const full = r.myWords.length >= r.wordsPerPlayer;
     return '<section class="word-box">' +
-      '<div class="row between"><label for="word" class="display" style="font-size:21px">Drop words in the hat</label><span style="font-weight:900;font-size:14px">' + r.myWords.length + ' / ' + r.wordsPerPlayer + '</span></div>' +
+      '<div class="row between"><label for="word" class="display" style="font-size:21px">' + T('Drop words in the hat') + '</label><span style="font-weight:900;font-size:14px">' + r.myWords.length + ' / ' + r.wordsPerPlayer + '</span></div>' +
       '<div class="row">' +
-        '<input id="word" class="field" data-model="word" data-enter="addWord" value="' + esc(ui.word) + '" maxlength="30" placeholder="' + (full ? 'That\'s your 5!' : 'e.g. Penguin') + '" autocomplete="off"' + dis(full) + '>' +
-        '<button class="icon-btn square pop" style="width:48px;height:48px;background:var(--yellow)" data-act="addWord" aria-label="Add word"' + dis(full || !ui.word.trim()) + '>' + icon('plus', 22, 3) + '</button>' +
+        '<input id="word" class="field" data-model="word" data-enter="addWord" value="' + esc(ui.word) + '" maxlength="30" placeholder="' + (full ? T('That\'s your 5!') : T('e.g. Penguin')) + '" autocomplete="off"' + dis(full) + '>' +
+        '<button class="icon-btn square pop" style="width:48px;height:48px;background:var(--yellow)" data-act="addWord" aria-label="' + T('Add word') + '"' + dis(full || !ui.word.trim()) + '>' + icon('plus', 22, 3) + '</button>' +
       '</div>' +
       (r.myWords.length ? '<div class="row wrap" style="gap:6px">' + r.myWords.map((w) =>
-        '<span class="word-chip popin" data-key="' + esc(w.id) + '">' + esc(w.text) + '<button data-act="removeWord" data-id="' + esc(w.id) + '" aria-label="Remove ' + esc(w.text) + '">×</button></span>'
-      ).join('') + '</div>' : '<div class="small">Only you can see your words.</div>') +
-      '<div class="small">Up to 5 each. Your team never gets its own words. Not enough? We fill in the rest.</div>' +
+        '<span class="word-chip popin" data-key="' + esc(w.id) + '">' + esc(w.text) + '<button data-act="removeWord" data-id="' + esc(w.id) + '" aria-label="' + T('Remove {name}', { name: esc(w.text) }) + '">×</button></span>'
+      ).join('') + '</div>' : '<div class="small">' + T('Only you can see your words.') + '</div>') +
+      '<div class="small">' + T('Up to 5 each. Your team never gets its own words. Not enough? We fill in the rest.') + '</div>' +
     '</section>';
   }
 
@@ -507,22 +541,22 @@
     const full = r.myPeople.length >= r.peoplePerPlayer;
     const canAdd = !full && !ui.sending && (ui.person.trim() || ui.personImage);
     return '<section class="people-box">' +
-      '<div class="row between"><label for="person" class="display" style="font-size:21px">Add people to guess</label><span style="font-weight:900;font-size:14px">' + r.myPeople.length + ' / ' + r.peoplePerPlayer + '</span></div>' +
-      '<div class="small">Celebs, friends, characters. A name, a photo, or both. You\u2019ll never get your own.</div>' +
+      '<div class="row between"><label for="person" class="display" style="font-size:21px">' + T('Add people to guess') + '</label><span style="font-weight:900;font-size:14px">' + r.myPeople.length + ' / ' + r.peoplePerPlayer + '</span></div>' +
+      '<div class="small">' + T('Celebs, friends, characters. A name, a photo, or both. You\u2019ll never get your own.') + '</div>' +
       '<div class="row">' +
-        '<label class="photo-pick pop" aria-label="' + (ui.personImage ? 'Change photo' : 'Add a photo') + '">' +
+        '<label class="photo-pick pop" aria-label="' + (ui.personImage ? T('Change photo') : T('Add a photo')) + '">' +
           (ui.personImage ? '<img src="' + esc(ui.personImage) + '" alt="">' : icon('camera', 24, 2.2)) +
           '<input type="file" accept="image/*" data-file="photo"' + dis(full) + '>' +
         '</label>' +
-        '<input id="person" class="field" data-model="person" data-enter="addPerson" value="' + esc(ui.person) + '" maxlength="24" placeholder="' + (full ? 'That\'s your 5!' : ui.personImage ? 'Name (optional)' : 'e.g. Rihanna') + '" autocomplete="off"' + dis(full) + '>' +
-        '<button class="icon-btn square pop" style="width:48px;height:48px;background:var(--yellow)" data-act="addPerson" aria-label="Add person"' + dis(!canAdd) + '>' + (ui.sending ? '…' : icon('plus', 22, 3)) + '</button>' +
+        '<input id="person" class="field" data-model="person" data-enter="addPerson" value="' + esc(ui.person) + '" maxlength="24" placeholder="' + (full ? T('That\'s your 5!') : ui.personImage ? T('Name (optional)') : T('e.g. Rihanna')) + '" autocomplete="off"' + dis(full) + '>' +
+        '<button class="icon-btn square pop" style="width:48px;height:48px;background:var(--yellow)" data-act="addPerson" aria-label="' + T('Add person') + '"' + dis(!canAdd) + '>' + (ui.sending ? '…' : icon('plus', 22, 3)) + '</button>' +
       '</div>' +
       (r.myPeople.length ? '<div class="row wrap" style="gap:6px">' + r.myPeople.map((e) =>
         '<span class="person-chip popin" data-key="' + esc(e.id) + '">' +
           (e.hasImage ? '<img class="thumb" src="' + esc(imgUrl(e.id)) + '" alt="">' : '<span class="thumb">' + esc((e.name || '?').charAt(0).toUpperCase()) + '</span>') +
-          '<span class="nm">' + esc(e.name || 'Photo') + '</span>' +
-          '<button data-act="removePerson" data-id="' + esc(e.id) + '" aria-label="Remove ' + esc(e.name || 'photo') + '">×</button></span>'
-      ).join('') + '</div>' : '<div class="small">Only you can see who you added.</div>') +
+          '<span class="nm">' + esc(e.name || T('Photo')) + '</span>' +
+          '<button data-act="removePerson" data-id="' + esc(e.id) + '" aria-label="' + T('Remove {name}', { name: esc(e.name || T('photo')) }) + '">×</button></span>'
+      ).join('') + '</div>' : '<div class="small">' + T('Only you can see who you added.') + '</div>') +
     '</section>';
   }
 
@@ -532,10 +566,10 @@
     if (r.game === 'imposter') {
       if (!host) return '';
       return '<section class="card flat row between" style="padding:12px 14px">' +
-        '<div><div style="font-weight:900;font-size:16px">Imposters</div><div class="muted" style="font-size:13px">How many liars per round</div></div>' +
-        '<div class="stepper"><button class="pop" data-act="imposters" data-d="-1" aria-label="Fewer imposters"' + dis(r.settings.imposters <= 1) + '>−</button><span class="num">' + r.settings.imposters + '</span><button class="pop" data-act="imposters" data-d="1" aria-label="More imposters"' + dis(r.settings.imposters >= 3) + '>+</button></div>' +
+        '<div><div style="font-weight:900;font-size:16px">' + T('Imposters') + '</div><div class="muted" style="font-size:13px">' + T('How many liars per round') + '</div></div>' +
+        '<div class="stepper"><button class="pop" data-act="imposters" data-d="-1" aria-label="' + T('Fewer imposters') + '"' + dis(r.settings.imposters <= 1) + '>−</button><span class="num">' + r.settings.imposters + '</span><button class="pop" data-act="imposters" data-d="1" aria-label="' + T('More imposters') + '"' + dis(r.settings.imposters >= 3) + '>+</button></div>' +
       '</section>' +
-      (r.settings.imposters > r.settings.maxImposters ? '<div class="small">With ' + r.players.length + ' bros there will be ' + plural(r.settings.maxImposters, 'imposter') + '.</div>' : '');
+      (r.settings.imposters > r.settings.maxImposters ? '<div class="small">' + T('With {n} bros there will be {imps}.', { n: r.players.length, imps: plural(r.settings.maxImposters, 'imposter') }) + '</div>' : '');
     }
     if (r.game === 'hearts') {
       const st = r.settings;
@@ -543,42 +577,42 @@
       const seg = (act, attr, opts, cur) => '<div class="seg">' + opts.map((o) => '<button class="' + (cur === o[0] ? 'on' : '') + '" data-act="' + act + '" data-' + attr + '="' + o[0] + '">' + o[1] + '</button>').join('') + '</div>';
       const pill = (t) => '<span class="pill">' + t + '</span>';
       return '<section class="card flat col" style="padding:12px 14px;gap:10px">' +
-        '<div class="row between"><span style="font-weight:900;font-size:16px">Table</span>' +
-          (host ? seg('table', 'table', [['messy', 'Messy pile'], ['ordered', 'Ordered']], st.table) : pill(st.table === 'messy' ? 'Messy pile' : 'Ordered rows')) + '</div>' +
-        '<div class="row between"><span style="font-weight:900;font-size:16px">Cards</span>' +
-          (host ? seg('deck', 'deck', [['perPlayer', '1 per bro'], ['full', 'Full decks']], st.deck) : pill(full ? plural(st.decks, 'deck') : '1 per bro')) + '</div>' +
+        '<div class="row between"><span style="font-weight:900;font-size:16px">' + T('Table') + '</span>' +
+          (host ? seg('table', 'table', [['messy', T('Messy pile')], ['ordered', T('Ordered')]], st.table) : pill(st.table === 'messy' ? T('Messy pile') : T('Ordered rows'))) + '</div>' +
+        '<div class="row between"><span style="font-weight:900;font-size:16px">' + T('Cards') + '</span>' +
+          (host ? seg('deck', 'deck', [['perPlayer', T('1 per bro')], ['full', T('Full decks')]], st.deck) : pill(full ? plural(st.decks, 'deck') : T('1 per bro'))) + '</div>' +
         (full && host
-          ? '<div class="row between"><span style="font-weight:900;font-size:16px">Decks <span class="muted" style="font-size:13px">· ' + (st.decks * 51 + 1) + ' cards</span></span>' +
-              '<div class="stepper"><button class="pop" data-act="decks" data-d="-1" aria-label="One deck less"' + dis(st.decks <= 1) + '>−</button><span class="num">' + st.decks + '</span><button class="pop" data-act="decks" data-d="1" aria-label="One deck more"' + dis(st.decks >= 4) + '>+</button></div></div>'
+          ? '<div class="row between"><span style="font-weight:900;font-size:16px">' + T('Decks') + ' <span class="muted" style="font-size:13px">· ' + T('{n} cards', { n: st.decks * 51 + 1 }) + '</span></span>' +
+              '<div class="stepper"><button class="pop" data-act="decks" data-d="-1" aria-label="' + T('One deck less') + '"' + dis(st.decks <= 1) + '>−</button><span class="num">' + st.decks + '</span><button class="pop" data-act="decks" data-d="1" aria-label="' + T('One deck more') + '"' + dis(st.decks >= 4) + '>+</button></div></div>'
           : '') +
         '<div class="muted" style="font-size:13px">' + (full
-          ? 'Only one 3 of hearts hides in the whole pile. More decks, longer game.'
-          : 'One card per bro, one is the 3 of hearts. Quick and wild.') + '</div>' +
+          ? T('Only one 3 of hearts hides in the whole pile. More decks, longer game.')
+          : T('One card per bro, one is the 3 of hearts. Quick and wild.')) + '</div>' +
       '</section>';
     }
     if (r.game === 'whoami') {
       return peopleBox() +
-        '<div class="row between card flat" style="padding:8px 14px;background:var(--yellow)"><span style="font-weight:900">People in the pool</span><span class="display" style="font-size:28px">' + r.poolCount + '</span></div>';
+        '<div class="row between card flat" style="padding:8px 14px;background:var(--yellow)"><span style="font-weight:900">' + T('People in the pool') + '</span><span class="display" style="font-size:28px">' + r.poolCount + '</span></div>';
     }
     const mine = r.players.find((p) => p.id === state.me.id);
     const myTeam = mine && mine.team != null ? teamOf(mine.team) : null;
     const teamCards = r.teams.map((t) =>
-      '<div class="team-mini" style="' + teamStyle(t) + '"><b>' + esc(t.name) + '</b><span class="small">' + (t.members.length ? t.members.map((id) => esc(nameOf(id))).join(', ') : 'No one yet') + '</span></div>'
+      '<div class="team-mini" style="' + teamStyle(t) + '"><b>' + esc(teamName(t)) + '</b><span class="small">' + (t.members.length ? t.members.map((id) => esc(nameOf(id))).join(', ') : T('No one yet')) + '</span></div>'
     ).join('');
     return (host
       ? '<section class="card flat col" style="padding:12px">' +
-          '<div class="row between"><span style="font-weight:900;font-size:16px">Teams</span><button class="mini yellow pop" data-act="openTeams">' + icon('edit', 16) + 'Edit teams</button></div>' +
+          '<div class="row between"><span style="font-weight:900;font-size:16px">' + T('Teams') + '</span><button class="mini yellow pop" data-act="openTeams">' + icon('edit', 16) + T('Edit teams') + '</button></div>' +
           '<div class="grid2" style="gap:8px">' + teamCards + '</div>' +
-          '<div class="row between"><span style="font-weight:900;font-size:14px">Seconds per turn</span><div class="seg">' + TURN_CHOICES.map((s) =>
+          '<div class="row between"><span style="font-weight:900;font-size:14px">' + T('Seconds per turn') + '</span><div class="seg">' + TURN_CHOICES.map((s) =>
             '<button class="' + (r.settings.turnSeconds === s ? 'on' : '') + '" data-act="seconds" data-s="' + s + '">' + s + '</button>'
           ).join('') + '</div></div>' +
         '</section>'
       : (myTeam
-        ? '<div class="row wrap" style="font-weight:900;font-size:15px">You\'re on <span class="tag tilt-l" style="' + teamStyle(myTeam) + ';box-shadow:none;font-size:17px">' + esc(myTeam.name) + '</span>' +
-            (myTeam.members.length > 1 ? 'with ' + myTeam.members.filter((id) => id !== state.me.id).map((id) => esc(nameOf(id))).join(' & ') : '') + '</div>'
-        : '<div class="small">The host is putting you on a team…</div>')) +
+        ? '<div class="row wrap" style="font-weight:900;font-size:15px">' + T('You\'re on {team}', { team: '<span class="tag tilt-l" style="' + teamStyle(myTeam) + ';box-shadow:none;font-size:17px">' + esc(teamName(myTeam)) + '</span>' }) +
+            (myTeam.members.length > 1 ? T('with {names}', { names: myTeam.members.filter((id) => id !== state.me.id).map((id) => esc(nameOf(id))).join(' & ') }) : '') + '</div>'
+        : '<div class="small">' + T('The host is putting you on a team…') + '</div>')) +
       wordBox() +
-      '<div class="row between card flat" style="padding:8px 14px;background:var(--yellow)"><span style="font-weight:900">Words in the hat</span><span class="display" style="font-size:28px">' + r.hatCount + '</span></div>';
+      '<div class="row between card flat" style="padding:8px 14px;background:var(--yellow)"><span style="font-weight:900">' + T('Words in the hat') + '</span><span class="display" style="font-size:28px">' + r.hatCount + '</span></div>';
   }
 
   function lobbyScreen() {
@@ -589,36 +623,36 @@
     return '<div class="screen">' +
       offlineBar() +
       '<div class="row between">' +
-        '<button class="' + (ui.confirm === 'leave' ? 'mini yellow' : 'icon-btn') + ' pop" data-act="leave" aria-label="Leave room">' + (ui.confirm === 'leave' ? 'Leave? Tap again' : icon('close', 20, 2.8)) + '</button>' +
-        (host ? '<span class="badge" style="font-size:12px;padding:4px 8px">YOU\'RE THE HOST</span>' : '') +
+        '<button class="' + (ui.confirm === 'leave' ? 'mini yellow' : 'icon-btn') + ' pop" data-act="leave" aria-label="' + T('Leave room') + '">' + (ui.confirm === 'leave' ? T('Leave? Tap again') : icon('close', 20, 2.8)) + '</button>' +
+        '<div class="row" style="gap:10px">' + (host ? '<span class="badge" style="font-size:12px;padding:4px 8px">' + T('YOU\'RE THE HOST') + '</span>' : '') + langButton() + '</div>' +
       '</div>' +
       '<section class="code-card">' +
-        '<div><div class="label">Room code</div><div class="code">' + esc(r.code) + '</div></div>' +
-        '<button class="mini pop" data-act="invite">' + icon('share', 18, 2.4) + 'Invite</button>' +
+        '<div><div class="label">' + T('Room code') + '</div><div class="code" dir="ltr">' + esc(r.code) + '</div></div>' +
+        '<button class="mini pop" data-act="invite">' + icon('share', 18, 2.4) + T('Invite') + '</button>' +
       '</section>' +
       (host
-        ? '<section class="col"><div class="row between"><h2 class="display h2">Pick tonight\'s game</h2><span class="small" style="color:var(--muted)">Tap ? for the rules</span></div><div class="grid2">' +
+        ? '<section class="col"><div class="row between"><h2 class="display h2">' + T('Pick tonight\'s game') + '</h2><span class="small" style="color:var(--muted)">' + T('Tap ? for the rules') + '</span></div><div class="grid2">' +
             GAME_ORDER.map((id) =>
               '<div class="game-slot' + (r.game === id ? ' sel' : '') + '">' +
-                '<button class="game-pick pop' + (r.game === id ? ' sel' : '') + '" style="background:' + GAMES[id].color + '" data-act="setGame" data-game="' + id + '" aria-pressed="' + (r.game === id) + '">' + icon(GAMES[id].icon, 24, 2.2) + esc(GAMES[id].name) + '</button>' +
-                '<button class="help-btn mini-q pop" data-act="help" data-game="' + id + '" aria-label="How to play ' + esc(GAMES[id].name) + '">?</button>' +
+                '<button class="game-pick pop' + (r.game === id ? ' sel' : '') + '" style="background:' + GAMES[id].color + '" data-act="setGame" data-game="' + id + '" aria-pressed="' + (r.game === id) + '">' + icon(GAMES[id].icon, 24, 2.2) + esc(T(GAMES[id].name)) + '</button>' +
+                '<button class="help-btn mini-q pop" data-act="help" data-game="' + id + '" aria-label="' + T('How to play {game}', { game: esc(T(GAMES[id].name)) }) + '">?</button>' +
               '</div>'
             ).join('') +
           '</div></section>'
-        : '<section class="card flat row between" style="padding:10px 14px"><span style="font-weight:900">Host picked</span><span class="row" style="gap:10px"><span class="tag tilt-l" style="background:' + g.color + ';box-shadow:none">' + esc(g.name) + '</span>' + helpButton(r.game) + '</span></section>') +
+        : '<section class="card flat row between" style="padding:10px 14px"><span style="font-weight:900">' + T('Host picked') + '</span><span class="row" style="gap:10px"><span class="tag tilt-l" style="background:' + g.color + ';box-shadow:none">' + esc(T(g.name)) + '</span>' + helpButton(r.game) + '</span></section>') +
       '<section class="col">' +
-        '<div class="row between"><h2 class="display h2">The crew</h2><span style="font-weight:900">' + r.players.length + ' / 12</span></div>' +
+        '<div class="row between"><h2 class="display h2">' + T('The crew') + '</h2><span style="font-weight:900">' + r.players.length + ' / 12</span></div>' +
         '<div class="row wrap" style="gap:8px">' + crewChips() +
-          '<span class="chip" style="border-style:dashed;box-shadow:none;padding:5px 12px;font-size:13px"><i class="blink"></i>waiting for bros…</span>' +
+          '<span class="chip" style="border-style:dashed;box-shadow:none;padding:5px 12px;font-size:13px"><i class="blink"></i>' + T('waiting for bros…') + '</span>' +
         '</div>' +
-        (host && r.players.length > 1 ? '<div class="small" style="color:var(--muted)">Tap a bro to remove them.</div>' : '') +
+        (host && r.players.length > 1 ? '<div class="small" style="color:var(--muted)">' + T('Tap a bro to remove them.') + '</div>' : '') +
       '</section>' +
       lobbySettings() +
       '<div class="grow"></div>' +
       (host
         ? '<div class="col" style="gap:8px"><div class="center small" style="font-size:14px">' + esc(check.hint) + '</div>' +
-            '<button class="btn pop" style="box-shadow:5px 5px 0 ' + g.color + '" data-act="start"' + dis(!check.ok) + '>Start ' + esc(g.name) + '</button></div>'
-        : waitingDots('Waiting for the host to start')) +
+            '<button class="btn pop" style="box-shadow:5px 5px 0 ' + g.color + '" data-act="start"' + dis(!check.ok) + '>' + T('Start {game}', { game: esc(T(g.name)) }) + '</button></div>'
+        : waitingDots(T('Waiting for the host to start'))) +
     '</div>';
   }
 
@@ -632,83 +666,84 @@
     return '<div class="screen">' +
       offlineBar() +
       '<div class="row between">' +
-        '<button class="icon-btn pop" data-act="closeTeams" aria-label="Back to lobby">' + icon('back') + '</button>' +
-        '<span class="tag tilt-r" style="background:var(--mint)">Charades · Teams</span>' +
+        '<button class="icon-btn pop" data-act="closeTeams" aria-label="' + T('Back to lobby') + '">' + icon('back') + '</button>' +
+        '<span class="tag tilt-r" style="background:var(--mint)">' + T('Charades · Teams') + '</span>' +
         muteButton() +
       '</div>' +
-      '<div><h1 class="display h1">Set the teams</h1><div class="muted">' + (sel ? 'Now tap a team to move ' + esc(nameOf(sel)) : 'Tap a bro, then tap the team to move them.') + '</div></div>' +
+      '<div><h1 class="display h1">' + T('Set the teams') + '</h1><div class="muted">' + (sel ? T('Now tap a team to move {name}', { name: esc(nameOf(sel)) }) : T('Tap a bro, then tap the team to move them.')) + '</div></div>' +
       '<div class="row">' +
-        '<div class="card flat row between" style="flex:1;padding:4px 6px 4px 12px"><span style="font-weight:900">Teams</span>' +
-          '<div class="stepper"><button class="pop" data-act="teamCount" data-d="-1" aria-label="Fewer teams"' + dis(r.teams.length <= 2) + '>−</button><span class="num">' + r.teams.length + '</span><button class="pop" data-act="teamCount" data-d="1" aria-label="More teams"' + dis(r.teams.length >= 4) + '>+</button></div>' +
+        '<div class="card flat row between" style="flex:1;padding:4px 6px 4px 12px"><span style="font-weight:900">' + T('Teams') + '</span>' +
+          '<div class="stepper"><button class="pop" data-act="teamCount" data-d="-1" aria-label="' + T('Fewer teams') + '"' + dis(r.teams.length <= 2) + '>−</button><span class="num">' + r.teams.length + '</span><button class="pop" data-act="teamCount" data-d="1" aria-label="' + T('More teams') + '"' + dis(r.teams.length >= 4) + '>+</button></div>' +
         '</div>' +
-        '<button class="mini yellow pop" style="min-height:52px" data-act="shuffleTeams">' + icon('shuffle', 18, 2.4) + 'Shuffle</button>' +
+        '<button class="mini yellow pop" style="min-height:52px" data-act="shuffleTeams">' + icon('shuffle', 18, 2.4) + T('Shuffle') + '</button>' +
       '</div>' +
       r.teams.map((t) => {
         const members = t.members.map(player).filter(Boolean);
         const canDrop = sel && !t.members.includes(sel);
         return '<section class="team">' +
-          '<header style="' + teamStyle(t) + '"><b>' + esc(t.name) + '</b><span style="font-weight:900;font-size:14px">' + plural(members.length, 'bro') + '</span></header>' +
+          '<header style="' + teamStyle(t) + '"><b>' + esc(teamName(t)) + '</b><span style="font-weight:900;font-size:14px">' + plural(members.length, 'bro') + '</span></header>' +
           '<div class="members">' + members.map(chip).join('') +
-            (canDrop ? '<button class="drop pop popin" data-act="moveTo" data-team="' + t.index + '" style="background:' + t.color + '22">' + icon('plus', 16, 3) + 'Move ' + esc(nameOf(sel)) + ' here</button>' : '') +
-            (!members.length && !canDrop ? '<span class="muted" style="padding:6px 4px">No one yet</span>' : '') +
+            (canDrop ? '<button class="drop pop popin" data-act="moveTo" data-team="' + t.index + '" style="background:' + t.color + '22">' + icon('plus', 16, 3) + T('Move {name} here', { name: esc(nameOf(sel)) }) + '</button>' : '') +
+            (!members.length && !canDrop ? '<span class="muted" style="padding:6px 4px">' + T('No one yet') + '</span>' : '') +
           '</div></section>';
       }).join('') +
-      (bench.length ? '<section class="card dashed col" style="padding:10px"><div class="row" style="font-weight:900;font-size:14px"><i class="blink"></i>No team yet</div><div class="row wrap" style="gap:8px">' + bench.map(chip).join('') + '</div></section>' : '') +
+      (bench.length ? '<section class="card dashed col" style="padding:10px"><div class="row" style="font-weight:900;font-size:14px"><i class="blink"></i>' + T('No team yet') + '</div><div class="row wrap" style="gap:8px">' + bench.map(chip).join('') + '</div></section>' : '') +
       '<div class="grow"></div>' +
-      '<div class="col" style="gap:8px"><div class="center small" style="font-size:14px">' + (bench.length ? plural(bench.length, 'bro') + ' still need a team' : small ? 'Every team needs at least 2 bros' : 'Looking fair. Let\u2019s go!') + '</div>' +
-        '<button class="btn pop" style="box-shadow:5px 5px 0 var(--mint)" data-act="closeTeams"' + dis(notReady) + '>Lock in teams</button></div>' +
+      '<div class="col" style="gap:8px"><div class="center small" style="font-size:14px">' + (bench.length ? T('{bros} still need a team', { bros: plural(bench.length, 'bro') }) : small ? T('Every team needs at least 2 bros') : T('Looking fair. Let\u2019s go!')) + '</div>' +
+        '<button class="btn pop" style="box-shadow:5px 5px 0 var(--mint)" data-act="closeTeams"' + dis(notReady) + '>' + T('Lock in teams') + '</button></div>' +
     '</div>';
   }
 
   // ---------- Imposter (no sounds on purpose) ----------
 
   function imposterHeader(im) {
-    return '<div class="row between">' + gameTag('imposter', 'Imposter · Round ' + im.round) + lobbyButton() + '</div>';
+    return '<div class="row between">' + gameTag('imposter', T('Imposter · Round {n}', { n: im.round })) + lobbyButton() + '</div>';
   }
 
   function secretFace(im) {
     if (im.role === 'imposter') {
       return '<div class="face-up" style="background:var(--tomato)">' +
         '<div style="width:110px;height:110px;border-radius:50%;background:var(--ink);color:#fff;display:flex;align-items:center;justify-content:center;transform:rotate(-8deg)">' + icon('mask', 66, 1.8) + '</div>' +
-        '<span class="label" style="font-size:15px;letter-spacing:3px">You are the</span>' +
-        '<span class="big-word" style="font-size:56px">IMPOSTER</span>' +
-        '<span class="pill">Hint: ' + esc(im.category) + '</span>' +
-        '<span style="font-weight:800;font-size:15px;max-width:260px">Blend in. Figure out the word before they figure out you.</span>' +
+        '<span class="label" style="font-size:15px;letter-spacing:3px">' + T('You are the') + '</span>' +
+        '<span class="big-word" style="font-size:56px">' + T('IMPOSTER') + '</span>' +
+        '<span class="pill">' + T('Hint: {cat}', { cat: esc(loc(im.category, im.categoryHe)) }) + '</span>' +
+        '<span style="font-weight:800;font-size:15px;max-width:260px">' + T('Blend in. Figure out the word before they figure out you.') + '</span>' +
       '</div>';
     }
+    const word = loc(im.word, im.wordHe);
     return '<div class="face-up" style="background:var(--yellow)">' +
-      '<span class="label" style="font-size:15px;letter-spacing:3px">The word is</span>' +
-      '<span class="big-word" style="font-size:' + (im.word.length > 9 ? 48 : 68) + 'px">' + esc(im.word.toUpperCase()) + '</span>' +
-      '<span class="pill">Category: ' + esc(im.category) + '</span>' +
-      '<span style="font-weight:800;font-size:15px;max-width:260px;margin-top:8px">Describe it without saying it. Find the faker' + (im.imposterCount > 1 ? 's (there are ' + im.imposterCount + ')' : '') + '.</span>' +
+      '<span class="label" style="font-size:15px;letter-spacing:3px">' + T('The word is') + '</span>' +
+      '<span class="big-word" style="font-size:' + (word.length > 9 ? 48 : 68) + 'px">' + esc(word.toUpperCase()) + '</span>' +
+      '<span class="pill">' + T('Category: {cat}', { cat: esc(loc(im.category, im.categoryHe)) }) + '</span>' +
+      '<span style="font-weight:800;font-size:15px;max-width:260px;margin-top:8px">' + (im.imposterCount > 1 ? T('Describe it without saying it. Find the fakers (there are {n}).', { n: im.imposterCount }) : T('Describe it without saying it. Find the faker.')) + '</span>' +
     '</div>';
   }
 
   function imposterCards(im) {
     if (!im.playing) {
-      return '<div class="grow"></div>' + waitingDots('You joined mid-round') + '<div class="center muted">You\u2019ll get a card next round.</div><div class="grow"></div>';
+      return '<div class="grow"></div>' + waitingDots(T('You joined mid-round')) + '<div class="center muted">' + T('You\u2019ll get a card next round.') + '</div><div class="grow"></div>';
     }
     const seen = im.seen.includes(state.me.id);
     const total = im.participants.length;
     const looked = im.participants.filter((id) => im.seen.includes(id)).length;
-    return '<div><h1 class="display h1">Your secret</h1><div class="muted" style="font-size:15px">Hide your screen. Hold the card to peek.</div></div>' +
-      '<div class="secret' + (ui.peeking ? ' peek' : '') + '" data-peek role="button" tabindex="0" aria-label="Hold to peek at your secret">' +
+    return '<div><h1 class="display h1">' + T('Your secret') + '</h1><div class="muted" style="font-size:15px">' + T('Hide your screen. Hold the card to peek.') + '</div></div>' +
+      '<div class="secret' + (ui.peeking ? ' peek' : '') + '" data-peek role="button" tabindex="0" aria-label="' + T('Hold to peek at your secret') + '">' +
         (ui.peeking ? secretFace(im) :
-          '<div class="face-down"><div class="hand">' + icon('hand', 58, 1.8) + '</div><div class="display" style="background:var(--ink);border-radius:14px;padding:8px 16px;font-size:24px">Hold to peek</div></div>') +
+          '<div class="face-down"><div class="hand">' + icon('hand', 58, 1.8) + '</div><div class="display" style="background:var(--ink);border-radius:14px;padding:8px 16px;font-size:24px">' + T('Hold to peek') + '</div></div>') +
       '</div>' +
-      '<div class="seen-dots">' + im.participants.map((id) => '<i class="' + (im.seen.includes(id) ? 'on' : '') + '"></i>').join('') + '<span style="margin-left:6px">' + looked + ' of ' + total + ' have looked</span></div>' +
+      '<div class="seen-dots">' + im.participants.map((id) => '<i class="' + (im.seen.includes(id) ? 'on' : '') + '"></i>').join('') + '<span style="margin-inline-start:6px">' + T('{a} of {b} have looked', { a: looked, b: total }) + '</span></div>' +
       '<div class="card dashed center" style="font-weight:900;padding:14px">' + (seen
-        ? 'Waiting for ' + plural(total - looked, 'more bro') + ' to peek. The game starts by itself.'
-        : 'Peek once. The game starts when everyone has looked.') + '</div>' +
-      (state.me.isHost ? '<button class="mini pop" style="align-self:center" data-act="startTalk">Skip waiting · start talking</button>' : '');
+        ? T('Waiting for {more} to peek. The game starts by itself.', { more: plural(total - looked, 'more bro') })
+        : T('Peek once. The game starts when everyone has looked.')) + '</div>' +
+      (state.me.isHost ? '<button class="mini pop" style="align-self:center" data-act="startTalk">' + T('Skip waiting · start talking') + '</button>' : '');
   }
 
   function hidingChip(im) {
-    return '<span class="pill" style="background:var(--ink);color:var(--yellow);border-color:var(--ink)">' + plural(im.impsLeft, 'imposter') + ' hiding</span>';
+    return '<span class="pill" style="background:var(--ink);color:var(--yellow);border-color:var(--ink)">' + T('{imps} hiding', { imps: plural(im.impsLeft, 'imposter') }) + '</span>';
   }
 
   function outNote(im) {
-    return im.imOut ? '<div class="card dashed center" style="font-weight:900">You\u2019re out. Keep your secret quiet and watch!</div>' : '';
+    return im.imOut ? '<div class="card dashed center" style="font-weight:900">' + T('You\u2019re out. Keep your secret quiet and watch!') + '</div>' : '';
   }
 
   function imposterTalk(im) {
@@ -722,27 +757,27 @@
     const secs = Math.ceil(leftMs / 1000);
     const clock = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
     const host = state.me.isHost;
-    const peekLabel = im.role === 'imposter' ? 'IMPOSTER' : im.word ? im.word.toUpperCase() : '';
-    return '<div class="row between"><h1 class="display h1">Talk it out</h1>' + hidingChip(im) + '</div>' +
+    const peekLabel = im.role === 'imposter' ? T('IMPOSTER') : im.word ? loc(im.word, im.wordHe).toUpperCase() : '';
+    return '<div class="row between"><h1 class="display h1">' + T('Talk it out') + '</h1>' + hidingChip(im) + '</div>' +
       outNote(im) +
       '<section class="card col center" style="gap:10px">' +
-        '<span class="label">' + (cur && cur.id === state.me.id ? 'Your turn' : lap > 1 ? 'Round ' + lap + ' · now talking' : 'Now talking') + '</span>' +
+        '<span class="label">' + (cur && cur.id === state.me.id ? T('Your turn') : lap > 1 ? T('Round {n} · now talking', { n: lap }) : T('Now talking')) + '</span>' +
         (cur ? '<div class="speaker" data-key="spk' + im.turn + '" style="background:' + esc(cur.color) + '"><span class="avatar lg" style="background:#fff">' + esc(cur.name.charAt(0).toUpperCase()) + '</span><b>' + esc(nameOf(cur.id)) + '</b></div>' : '') +
-        '<span class="muted" style="text-align:center">Say one word or clue about the secret. Keep it vague.</span>' +
+        '<span class="muted" style="text-align:center">' + T('Say one word or clue about the secret. Keep it vague.') + '</span>' +
       '</section>' +
-      '<section class="col" style="gap:8px"><div style="font-weight:900">Speaking order</div><div class="row wrap" style="gap:8px">' +
+      '<section class="col" style="gap:8px"><div style="font-weight:900">' + T('Speaking order') + '</div><div class="row wrap" style="gap:8px">' +
         order.map((id, i) => '<span class="spk' + (i === idx ? ' now' : i < idx ? ' done' : '') + '">' + avatar(player(id)) + esc(nameOf(id)) + '</span>').join('') +
-        im.out.map((o) => '<span class="spk out">' + avatar(player(o.id)) + esc(nameOf(o.id)) + ' · out</span>').join('') +
+        im.out.map((o) => '<span class="spk out">' + avatar(player(o.id)) + T('{name} · out', { name: esc(nameOf(o.id)) }) + '</span>').join('') +
       '</div></section>' +
       '<section class="row" style="align-items:stretch">' +
-        '<div class="clock-card' + (t.running ? ' tick' : '') + '"><span class="label" style="font-size:12px">Discussion</span><b>' + clock + '</b></div>' +
-        (host ? '<button class="icon-btn square pop" style="width:76px;height:auto;border-radius:20px;box-shadow:4px 4px 0 var(--ink)" data-act="talkTimer" aria-label="' + (t.running ? 'Pause timer' : 'Start timer') + '">' + (t.running ? PAUSE : PLAY) + '</button>' : '') +
-        (im.playing ? '<button class="peek-btn' + (ui.peeking ? ' on' : '') + '" data-peek aria-label="Hold to see your word again">' + (ui.peeking ? '<b>' + esc(peekLabel) + '</b><span>let go to hide</span>' : icon('eye', 24, 2.2) + '<span>Hold to peek</span>') + '</button>' : '') +
+        '<div class="clock-card' + (t.running ? ' tick' : '') + '"><span class="label" style="font-size:12px">' + T('Discussion') + '</span><b>' + clock + '</b></div>' +
+        (host ? '<button class="icon-btn square pop" style="width:76px;height:auto;border-radius:20px;box-shadow:4px 4px 0 var(--ink)" data-act="talkTimer" aria-label="' + (t.running ? T('Pause timer') : T('Start timer')) + '">' + (t.running ? PAUSE : PLAY) + '</button>' : '') +
+        (im.playing ? '<button class="peek-btn' + (ui.peeking ? ' on' : '') + '" data-peek aria-label="' + T('Hold to see your word again') + '">' + (ui.peeking ? '<b>' + esc(peekLabel) + '</b><span>' + T('let go to hide') + '</span>' : icon('eye', 24, 2.2) + '<span>' + T('Hold to peek') + '</span>') + '</button>' : '') +
       '</section>' +
       '<div class="grow"></div>' +
       (host
-        ? '<div class="row"><button class="btn light pop" style="flex:1;font-size:20px" data-act="nextSpeaker">Next bro</button><button class="btn pop" style="flex:2;font-size:22px;box-shadow:5px 5px 0 var(--tomato)" data-act="startVote">Start the vote</button></div>'
-        : '<div class="card dashed center" style="font-weight:900">Point fingers out loud. When the host starts the vote, everyone picks who they think it is.</div>');
+        ? '<div class="row"><button class="btn light pop" style="flex:1;font-size:20px" data-act="nextSpeaker">' + T('Next bro') + '</button><button class="btn pop" style="flex:2;font-size:22px;box-shadow:5px 5px 0 var(--tomato)" data-act="startVote">' + T('Start the vote') + '</button></div>'
+        : '<div class="card dashed center" style="font-weight:900">' + T('Point fingers out loud. When the host starts the vote, everyone picks who they think it is.') + '</div>');
   }
 
   function imposterVote(im) {
@@ -750,41 +785,48 @@
     const voted = im.voted;
     const canVote = alive.includes(state.me.id);
     const sel = im.myVote || (ui.voteSel && ui.voteSel.round === im.voteRound ? ui.voteSel.id : null);
-    const dots = '<div class="seen-dots">' + alive.map((id) => '<i class="' + (voted.includes(id) ? 'on' : '') + '"></i>').join('') + '<span style="margin-left:6px">' + voted.length + ' of ' + alive.length + ' voted</span></div>';
+    const dots = '<div class="seen-dots">' + alive.map((id) => '<i class="' + (voted.includes(id) ? 'on' : '') + '"></i>').join('') + '<span style="margin-inline-start:6px">' + T('{a} of {b} voted', { a: voted.length, b: alive.length }) + '</span></div>';
     let body;
     if (!canVote) {
-      body = outNote(im) + dots + '<div class="grow"></div>' + waitingDots('Everyone still in is voting…');
+      body = outNote(im) + dots + '<div class="grow"></div>' + waitingDots(T('Everyone still in is voting…'));
     } else {
-      body = '<div class="grid2" role="radiogroup" aria-label="Vote for the imposter">' + alive.map((id) => {
+      body = '<div class="grid2" role="radiogroup" aria-label="' + T('Vote for the imposter') + '">' + alive.map((id) => {
         const p = player(id);
         const me = id === state.me.id;
         const on = sel === id;
         return '<button class="vote-tile pop' + (on ? ' sel' : '') + '" role="radio" aria-checked="' + on + '" data-act="voteSel" data-id="' + esc(id) + '"' + dis(me || !!im.myVote) + '>' + avatar(p, 'lg') +
-          '<span><b>' + esc(nameOf(id)) + '</b><small>' + (me ? 'can\u2019t vote yourself' : on ? (im.myVote ? 'your vote' : 'picked') : 'tap to vote') + '</small></span></button>';
+          '<span><b>' + esc(nameOf(id)) + '</b><small>' + (me ? T('can\u2019t vote yourself') : on ? (im.myVote ? T('your vote') : T('picked')) : T('tap to vote')) + '</small></span></button>';
       }).join('') + '</div>' + dots + '<div class="grow"></div>' +
         (im.myVote
-          ? waitingDots('Vote locked. Waiting for the rest…')
-          : '<button class="btn pop" style="box-shadow:5px 5px 0 var(--tomato)" data-act="castVote"' + dis(!sel) + '>' + (sel ? 'Lock vote: ' + esc(nameOf(sel)) : 'Pick someone first') + '</button>');
+          ? waitingDots(T('Vote locked. Waiting for the rest…'))
+          : '<button class="btn pop" style="box-shadow:5px 5px 0 var(--tomato)" data-act="castVote"' + dis(!sel) + '>' + (sel ? T('Lock vote: {name}', { name: esc(nameOf(sel)) }) : T('Pick someone first')) + '</button>');
     }
-    return '<div class="row between"><div><h1 class="display h1">Who\u2019s the faker?</h1><div class="muted" style="font-size:15px">Everyone votes in secret. Most votes is out.</div></div></div>' +
+    return '<div class="row between"><div><h1 class="display h1">' + T('Who\u2019s the faker?') + '</h1><div class="muted" style="font-size:15px">' + T('Everyone votes in secret. Most votes is out.') + '</div></div></div>' +
       '<div>' + hidingChip(im) + '</div>' + body;
   }
 
   function voteBars(tally) {
     if (!tally || !tally.length) return '';
     const total = tally.reduce((n, t) => n + t.n, 0) || 1;
-    return '<section class="card flat col rise" style="padding:10px 12px;gap:6px;animation-delay:.4s"><div style="font-weight:900;font-size:14px">How everyone voted</div>' +
+    return '<section class="card flat col rise" style="padding:10px 12px;gap:6px;animation-delay:.4s"><div style="font-weight:900;font-size:14px">' + T('How everyone voted') + '</div>' +
       tally.map((t) => {
         const p = player(t.id);
         return '<div class="row" style="gap:8px"><span style="width:84px;font-weight:900;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(nameOf(t.id)) + '</span>' +
-          '<div class="bar"><i style="width:' + Math.round(t.n / total * 100) + '%;background:' + esc(p ? p.color : '#ccc') + '"></i></div><b class="display" style="font-size:18px;width:18px;text-align:right">' + t.n + '</b></div>';
+          '<div class="bar"><i style="width:' + Math.round(t.n / total * 100) + '%;background:' + esc(p ? p.color : '#ccc') + '"></i></div><b class="display" style="font-size:18px;width:18px;text-align:end">' + t.n + '</b></div>';
       }).join('') + '</section>';
   }
 
   function drumroll() {
     return '<div class="grow"></div><div class="col center" style="gap:22px">' +
-      '<h1 class="display h1" style="text-align:center">Votes are in.<br>Who\u2019s out?</h1>' +
-      '<div class="drum shake"><span>?</span></div><div style="font-weight:900">Drumroll…</div></div><div class="grow"></div>';
+      '<h1 class="display h1" style="text-align:center">' + T('Votes are in.<br>Who\u2019s out?') + '</h1>' +
+      '<div class="drum shake"><span>?</span></div><div style="font-weight:900">' + T('Drumroll…') + '</div></div><div class="grow"></div>';
+  }
+
+  // "Dana was an imposter" / "You were innocent"
+  function outLine(r) {
+    const me = r.outId === state.me.id;
+    if (me) return r.wasImposter ? T('You were an imposter') : T('You were innocent');
+    return T(r.wasImposter ? '{name} was an imposter' : '{name} was innocent', { name: esc(nameOf(r.outId)) });
   }
 
   function imposterResult(im) {
@@ -793,21 +835,20 @@
     const r = im.result;
     let card;
     if (r.tie) {
-      card = '<div class="result-card" style="background:#fff"><span class="label">It\u2019s a tie!</span><b>Nobody is out</b></div>' +
-        '<div class="note-strip" style="background:var(--yellow)">Talk some more and vote again.</div>';
+      card = '<div class="result-card" style="background:#fff"><span class="label">' + T('It\u2019s a tie!') + '</span><b>' + T('Nobody is out') + '</b></div>' +
+        '<div class="note-strip" style="background:var(--yellow)">' + T('Talk some more and vote again.') + '</div>';
     } else {
       const p = player(r.outId);
       const who = esc(nameOf(r.outId));
-      const was = r.outId === state.me.id ? ' were' : ' was';
-      card = '<div class="result-card" style="background:' + (r.wasImposter ? 'var(--mint)' : '#fff') + '"><span class="label">' + (r.wasImposter ? 'Busted!' : 'Oops!') + '</span>' + avatar(p, 'xl') +
-        '<b>' + who + was + (r.wasImposter ? ' an imposter' : ' innocent') + '</b></div>' +
-        '<div class="note-strip" style="background:' + (r.wasImposter ? 'var(--yellow)' : 'var(--pink)') + '">' + who + ' is out. ' + plural(im.impsLeft, 'imposter') + (im.impsLeft === 1 ? ' is' : ' are') + ' still hiding. Keep talking!</div>';
+      card = '<div class="result-card" style="background:' + (r.wasImposter ? 'var(--mint)' : '#fff') + '"><span class="label">' + (r.wasImposter ? T('Busted!') : T('Oops!')) + '</span>' + avatar(p, 'xl') +
+        '<b>' + outLine(r) + '</b></div>' +
+        '<div class="note-strip" style="background:' + (r.wasImposter ? 'var(--yellow)' : 'var(--pink)') + '">' + T(im.impsLeft === 1 ? '{name} is out. {imps} is still hiding. Keep talking!' : '{name} is out. {imps} are still hiding. Keep talking!', { name: who, imps: plural(im.impsLeft, 'imposter') }) + '</div>';
     }
     return '<div class="col" style="gap:14px;padding-top:6px">' + card + '</div>' + voteBars(r.tally) +
       '<div class="grow"></div>' +
       (host
-        ? '<button class="btn pop" style="box-shadow:5px 5px 0 var(--tomato)" data-act="keepTalking">Keep talking · vote again</button>'
-        : '<div class="display center" style="font-size:20px">Host keeps the game going…</div>');
+        ? '<button class="btn pop" style="box-shadow:5px 5px 0 var(--tomato)" data-act="keepTalking">' + T('Keep talking · vote again') + '</button>'
+        : '<div class="display center" style="font-size:20px">' + T('Host keeps the game going…') + '</div>');
   }
 
   function imposterOver(im) {
@@ -817,20 +858,20 @@
     const imps = im.reveal.imposters.map(player).filter(Boolean);
     const crew = im.winner === 'crew';
     const r = im.result;
-    const last = r && !r.tie ? '<div class="note-strip" style="background:#fff">' + esc(nameOf(r.outId)) + (r.outId === state.me.id ? ' were' : ' was') + (r.wasImposter ? ' an imposter.' : ' innocent.') + '</div>' : '';
+    const last = r && !r.tie ? '<div class="note-strip" style="background:#fff">' + outLine(r) + '.</div>' : '';
     return '<div class="col center" style="gap:14px;padding-top:6px">' +
-      '<div class="result-card" style="background:' + (crew ? 'var(--mint)' : 'var(--tomato)') + '"><b style="font-size:36px">' + (crew ? 'CREW WINS!' : 'IMPOSTERS WIN!') + '</b>' +
-        '<span style="font-weight:900">' + (crew ? (imps.length > 1 ? 'Every imposter caught' : 'The imposter got caught') : 'They blended in. Smooth.') + '</span>' +
+      '<div class="result-card" style="background:' + (crew ? 'var(--mint)' : 'var(--tomato)') + '"><b style="font-size:36px">' + (crew ? T('CREW WINS!') : T('IMPOSTERS WIN!')) + '</b>' +
+        '<span style="font-weight:900">' + (crew ? (imps.length > 1 ? T('Every imposter caught') : T('The imposter got caught')) : T('They blended in. Smooth.')) + '</span>' +
         '<div class="row wrap center" style="gap:8px">' + imps.map((p) => '<span class="chip" style="box-shadow:none">' + avatar(p) + '<span class="name">' + esc(nameOf(p.id)) + '</span></span>').join('') + '</div></div>' +
       last +
-      '<div class="pill rise" style="animation-delay:.35s;display:flex;align-items:center;gap:8px;font-size:16px">The word was <span class="display" style="font-size:24px;background:var(--yellow);border:2px solid var(--ink);border-radius:10px;padding:0 8px">' + esc(im.reveal.word.toUpperCase()) + '</span></div>' +
+      '<div class="pill rise" style="animation-delay:.35s;display:flex;align-items:center;gap:8px;font-size:16px">' + T('The word was') + ' <span class="display" style="font-size:24px;background:var(--yellow);border:2px solid var(--ink);border-radius:10px;padding:0 8px">' + esc(loc(im.reveal.word, im.reveal.wordHe).toUpperCase()) + '</span></div>' +
     '</div>' +
-    '<div class="card flat col rise" style="padding:12px"><div class="row between" style="font-weight:900;font-size:14px"><span>Tonight\u2019s score</span><span>' + plural(score.crew + score.imposters, 'round') + '</span></div>' +
-      '<div class="row"><div class="score-box" style="background:var(--mint)">Crew <b>' + score.crew + '</b></div><div class="score-box" style="background:var(--tomato)">Imposters <b>' + score.imposters + '</b></div></div></div>' +
+    '<div class="card flat col rise" style="padding:12px"><div class="row between" style="font-weight:900;font-size:14px"><span>' + T('Tonight\u2019s score') + '</span><span>' + plural(score.crew + score.imposters, 'round') + '</span></div>' +
+      '<div class="row"><div class="score-box" style="background:var(--mint)">' + T('Crew') + ' <b>' + score.crew + '</b></div><div class="score-box" style="background:var(--tomato)">' + T('Imposters') + ' <b>' + score.imposters + '</b></div></div></div>' +
     '<div class="grow"></div>' +
     (host
-      ? '<div class="row"><button class="btn light pop" style="flex:1;font-size:18px" data-act="toLobbyNow">Lobby</button><button class="btn pop" style="flex:2;font-size:22px;box-shadow:5px 5px 0 var(--tomato)" data-act="newRound">New round</button></div>'
-      : '<div class="display center" style="font-size:20px">Next round coming up…</div>');
+      ? '<div class="row"><button class="btn light pop" style="flex:1;font-size:18px" data-act="toLobbyNow">' + T('Lobby') + '</button><button class="btn pop" style="flex:2;font-size:22px;box-shadow:5px 5px 0 var(--tomato)" data-act="newRound">' + T('New round') + '</button></div>'
+      : '<div class="display center" style="font-size:20px">' + T('Next round coming up…') + '</div>');
   }
 
   function imposterScreen() {
@@ -849,13 +890,13 @@
   function scoreStrip(ch) {
     const teams = state.room.teams;
     return '<section class="grid2" style="gap:10px">' + teams.map((t, i) =>
-      '<div class="team-score ' + (i === ch.teamTurn && ch.step !== 'over' ? 'up' : 'down') + '" style="' + teamStyle(t) + '"><span>' + esc(t.name) + '</span><b>' + ch.scores[i] + '</b></div>'
+      '<div class="team-score ' + (i === ch.teamTurn && ch.step !== 'over' ? 'up' : 'down') + '" style="' + teamStyle(t) + '"><span>' + esc(teamName(t)) + '</span><b>' + ch.scores[i] + '</b></div>'
     ).join('') + '</section>';
   }
 
   function charadesHeader(ch) {
     return '<div class="row between">' +
-      gameTag('charades', ch.step === 'over' ? 'Charades · Final' : 'Charades · Turn ' + (ch.turnsPlayed + (ch.step === 'summary' ? 0 : 1))) +
+      gameTag('charades', ch.step === 'over' ? T('Charades · Final') : T('Charades · Turn {n}', { n: ch.turnsPlayed + (ch.step === 'summary' ? 0 : 1) })) +
       '<div class="row" style="gap:8px">' + lobbyButton() + muteButton() + '</div>' +
     '</div>';
   }
@@ -870,24 +911,24 @@
     const meActing = actor && actor.id === state.me.id;
     let body;
     if (meActing) {
-      body = '<div class="grow"></div><div class="col center" style="gap:16px"><div class="tag" style="font-size:40px;padding:12px 24px;background:var(--yellow);transform:rotate(-3deg)">You\u2019re up!</div>' +
-        '<div class="muted" style="font-size:16px;text-align:center">Only you will see the words. Tap Got it or Skip as you go.</div></div><div class="grow"></div>' +
-        '<button class="btn pop" style="box-shadow:5px 5px 0 var(--mint)" data-act="startTurn"' + dis(ch.step !== 'pick') + '>Start the clock</button>';
+      body = '<div class="grow"></div><div class="col center" style="gap:16px"><div class="tag" style="font-size:40px;padding:12px 24px;background:var(--yellow);transform:rotate(-3deg)">' + T('You\u2019re up!') + '</div>' +
+        '<div class="muted" style="font-size:16px;text-align:center">' + T('Only you will see the words. Tap Got it or Skip as you go.') + '</div></div><div class="grow"></div>' +
+        '<button class="btn pop" style="box-shadow:5px 5px 0 var(--mint)" data-act="startTurn"' + dis(ch.step !== 'pick') + '>' + T('Start the clock') + '</button>';
     } else {
       body = '<div class="grow"></div><div class="col center" style="gap:18px">' +
         '<div style="width:150px;height:150px;border-radius:50%;background:' + team.color + ';color:' + team.ink + ';border:3px solid var(--ink);box-shadow:6px 6px 0 var(--ink);display:flex;align-items:center;justify-content:center">' + (actor ? '<span class="display" style="font-size:72px">' + esc(actor.name.charAt(0).toUpperCase()) + '</span>' : icon('hand', 80, 1.8)) + '</div>' +
-        '<div class="display" style="font-size:28px;text-align:center">' + (actor ? esc(actor.name) + ' is acting next' : 'Finding an actor…') + '</div>' +
-        (myTeam ? '<div class="card flat" style="padding:10px 14px;font-weight:900">You\u2019re on <span style="color:' + (myTeam.ink === '#FFFFFF' ? myTeam.color : '#A3301A') + '">' + esc(myTeam.name) + '</span>. ' + (mine.team === ch.teamTurn ? 'Get ready to guess!' : 'No helping the other team!') + '</div>' : '') +
+        '<div class="display" style="font-size:28px;text-align:center">' + (actor ? T('{name} is acting next', { name: esc(actor.name) }) : T('Finding an actor…')) + '</div>' +
+        (myTeam ? '<div class="card flat" style="padding:10px 14px;font-weight:900">' + T('You\'re on {team}', { team: '<span style="color:' + (myTeam.ink === '#FFFFFF' ? myTeam.color : '#A3301A') + '">' + esc(teamName(myTeam)) + '</span>' }) + '. ' + (mine.team === ch.teamTurn ? T('Get ready to guess!') : T('No helping the other team!')) + '</div>' : '') +
         '</div><div class="grow"></div>' +
-        (host && actor && ch.step === 'pick' ? '<button class="mini pop" style="align-self:center" data-act="startTurn">Start the clock for ' + esc(actor.name) + '</button>' : '<div class="center muted">' + (actor ? esc(actor.name) + ' starts the clock.' : '') + '</div>');
+        (host && actor && ch.step === 'pick' ? '<button class="mini pop" style="align-self:center" data-act="startTurn">' + T('Start the clock for {name}', { name: esc(actor.name) }) + '</button>' : '<div class="center muted">' + (actor ? T('{name} starts the clock.', { name: esc(actor.name) }) : '') + '</div>');
     }
-    return '<div><h1 class="display h1">' + esc(team.name) + ' ' + (members.length === 1 ? 'is' : 'are') + ' up!</h1><div class="muted" style="font-size:15px">' + plural(ch.hatCount, 'word') + ' left for them · ' + ch.turnSeconds + ' seconds a turn</div></div>' + body;
+    return '<div><h1 class="display h1">' + T(members.length === 1 ? '{team} is up!' : '{team} are up!', { team: esc(teamName(team)) }) + '</h1><div class="muted" style="font-size:15px">' + T('{words} left for them · {s} seconds a turn', { words: plural(ch.hatCount, 'word'), s: ch.turnSeconds }) + '</div></div>' + body;
   }
 
   function charadesCountdown(ch) {
     const n = Math.max(1, Math.min(3, secondsLeft(ch.countdownEndsAt)));
     const actor = player(ch.actorId);
-    return '<div class="overlay yellow"><span class="label" style="font-size:18px;letter-spacing:3px">' + esc(actor ? (actor.id === state.me.id ? 'You' : actor.name) : '').toUpperCase() + ' — PHONE UP!</span>' +
+    return '<div class="overlay yellow"><span class="label" style="font-size:18px;letter-spacing:3px">' + T('{name} — PHONE UP!', { name: esc(actor ? (actor.id === state.me.id ? T('You') : actor.name) : '').toUpperCase() }) + '</span>' +
       '<span class="count" data-key="c' + n + '">' + n + '</span></div>';
   }
 
@@ -903,32 +944,32 @@
     const mine = player(state.me.id);
     const f = ui.flash;
     const top = '<section class="row between">' +
-      '<div class="ring' + (urgent ? ' urgent' : '') + '"><svg width="132" height="132" viewBox="0 0 132 132" role="img" aria-label="' + left + ' seconds left">' +
+      '<div class="ring' + (urgent ? ' urgent' : '') + '"><svg width="132" height="132" viewBox="0 0 132 132" role="img" aria-label="' + T('{n} seconds left', { n: left }) + '">' +
         '<circle cx="66" cy="66" r="56" fill="#fff" stroke="#1A1A1A" stroke-width="3"/><circle cx="66" cy="66" r="48" fill="none" stroke="#F0E4BE" stroke-width="14"/>' +
         '<circle cx="66" cy="66" r="48" fill="none" stroke="' + (left <= 10 ? '#FF5A36' : '#3FD08A') + '" stroke-width="14" stroke-dasharray="301.6" stroke-dashoffset="' + dash + '" transform="rotate(-90 66 66)" style="transition:stroke-dashoffset 1s linear"/></svg>' +
         '<span class="secs">' + left + '</span></div>' +
       '<div class="col" style="align-items:flex-end;gap:8px">' +
-        '<div class="points"><span style="font-weight:900;font-size:14px">Points</span><b>' + points + '</b>' +
+        '<div class="points"><span style="font-weight:900;font-size:14px">' + T('Points') + '</span><b>' + points + '</b>' +
           (f ? '<span class="float-pt" data-key="f' + f.n + '" style="background:' + (f.kind === 'plus' ? 'var(--mint)' : 'var(--pink)') + '">' + (f.kind === 'plus' ? '+1' : '−1') + '</span>' : '') +
         '</div>' +
         '<div class="row" style="gap:8px;font-weight:900;font-size:14px"><span class="pill" style="background:var(--mint);border-width:2px;padding:2px 10px">✓ ' + live.got + '</span><span class="pill" style="border-width:2px;padding:2px 10px">✗ ' + live.skipped + '</span></div>' +
       '</div></section>';
     let body = '';
     if (isActor) {
-      const word = ch.word || '…';
-      body = '<div class="word-card" data-key="w' + esc(word) + '"><span class="label" style="font-size:13px;letter-spacing:2px">Act out · only you see this</span>' +
+      const word = loc(ch.word, ch.wordHe) || '…';
+      body = '<div class="word-card" data-key="w' + esc(word) + '"><span class="label" style="font-size:13px;letter-spacing:2px">' + T('Act out · only you see this') + '</span>' +
           '<span class="big-word" style="font-size:' + (word.length > 10 ? 44 : 60) + 'px">' + esc(word.toUpperCase()) + '</span>' +
-          '<span class="pill">No talking. No pointing at things.</span></div>' +
+          '<span class="pill">' + T('No talking. No pointing at things.') + '</span></div>' +
         '<div class="grid2 act-buttons" style="gap:14px;height:120px;flex:none">' +
-          '<button class="judge pop" style="background:#fff" data-act="mark" data-result="skip" aria-label="Skip word, minus one point">' + icon('close', 40, 3) + 'Skip<small style="background:var(--pink)">−1 point</small></button>' +
-          '<button class="judge pop" style="background:var(--mint)" data-act="mark" data-result="got" aria-label="Got it, plus one point">' + icon('check', 44, 3) + 'Got it!<small>+1 point</small></button>' +
+          '<button class="judge pop" style="background:#fff" data-act="mark" data-result="skip" aria-label="' + T('Skip word, minus one point') + '">' + icon('close', 40, 3) + T('Skip') + '<small style="background:var(--pink)">' + T('−1 point') + '</small></button>' +
+          '<button class="judge pop" style="background:var(--mint)" data-act="mark" data-result="got" aria-label="' + T('Got it, plus one point') + '">' + icon('check', 44, 3) + T('Got it!') + '<small>' + T('+1 point') + '</small></button>' +
         '</div>' +
-        '<div class="center small" style="color:var(--muted)">You tap. Anyone can fix a wrong call after the turn.</div>';
+        '<div class="center small" style="color:var(--muted)">' + T('You tap. Anyone can fix a wrong call after the turn.') + '</div>';
     } else {
       const guessing = mine && mine.team === ch.teamTurn;
       body = '<div class="guess-card" style="' + (guessing ? '' : 'background:#fff;color:var(--ink)') + '"><span class="display" style="font-size:110px;line-height:1">?</span>' +
-        '<span class="display" style="font-size:30px;line-height:1.05">' + (guessing ? 'Watch ' + esc(actorName) + '.<br>Shout your guesses!' : esc(teamOf(ch.teamTurn).name) + ' are up.<br>Keep it down!') + '</span>' +
-        '<span style="font-weight:800">' + (guessing ? 'Word ' + live.wordNumber + ' of this turn' : 'Only ' + esc(actorName) + ' sees the word') + '</span></div>';
+        '<span class="display" style="font-size:30px;line-height:1.05">' + (guessing ? T('Watch {name}.<br>Shout your guesses!', { name: esc(actorName) }) : T('{team} are up.<br>Keep it down!', { team: esc(teamName(teamOf(ch.teamTurn))) })) + '</span>' +
+        '<span style="font-weight:800">' + (guessing ? T('Word {n} of this turn', { n: live.wordNumber }) : T('Only {name} sees the word', { name: esc(actorName) })) + '</span></div>';
     }
     return top + body;
   }
@@ -942,21 +983,21 @@
     const next = teamOf(nextIdx);
     const signed = (pts > 0 ? '+' : pts < 0 ? '−' : '') + Math.abs(pts);
     const actorName = last ? nameOf(last.actorId) : '';
-    return '<h1 class="display" style="font-size:34px;line-height:1">' + (pts > 0 ? 'Nice one, ' : 'Tough turn, ') + esc(actorName) + '!</h1>' +
+    return '<h1 class="display" style="font-size:34px;line-height:1">' + T(pts > 0 ? 'Nice one, {name}!' : 'Tough turn, {name}!', { name: esc(actorName) }) + '</h1>' +
       '<section class="card flat col" style="padding:12px;gap:8px">' +
-        '<div class="row between"><span class="display" style="font-size:20px">This turn</span><span class="small" style="color:var(--muted)">Anyone can tap a word to fix it</span></div>' +
+        '<div class="row between"><span class="display" style="font-size:20px">' + T('This turn') + '</span><span class="small" style="color:var(--muted)">' + T('Anyone can tap a word to fix it') + '</span></div>' +
         (last && last.log.length ? last.log.map((e, i) =>
-          '<button class="wrow" data-act="fixCall" data-i="' + i + '" style="background:' + (e.ok ? '#DDF7E9' : '#F2EBDA') + '">' + esc(e.word) +
+          '<button class="wrow" data-act="fixCall" data-i="' + i + '" style="background:' + (e.ok ? '#DDF7E9' : '#F2EBDA') + '">' + esc(loc(e.word, e.wordHe)) +
             '<span class="row" style="gap:6px"><span class="pt" style="background:' + (e.ok ? 'var(--mint)' : 'var(--pink)') + '">' + (e.ok ? '+1' : '−1') + '</span>' +
             '<span class="avatar" style="width:30px;height:30px;background:#fff">' + icon(e.ok ? 'check' : 'close', 15, 3.5) + '</span></span></button>'
-        ).join('') : '<div class="muted">No words this turn.</div>') +
-        '<div class="row between" style="font-weight:900;font-size:14px;border-top:2px dashed var(--ink);padding-top:8px"><span>' + okCount + ' guessed − ' + (last ? last.log.length - okCount : 0) + ' skipped</span><span>= ' + signed + '</span></div>' +
-        '<div class="small" style="color:var(--muted)">Every word here is used up. Guessed or skipped, it never comes back.</div>' +
+        ).join('') : '<div class="muted">' + T('No words this turn.') + '</div>') +
+        '<div class="row between" style="font-weight:900;font-size:14px;border-top:2px dashed var(--ink);padding-top:8px"><span>' + T('{a} guessed − {b} skipped', { a: okCount, b: last ? last.log.length - okCount : 0 }) + '</span><span dir="ltr">= ' + signed + '</span></div>' +
+        '<div class="small" style="color:var(--muted)">' + T('Every word here is used up. Guessed or skipped, it never comes back.') + '</div>' +
       '</section>' +
-      '<div class="row between card flat" style="padding:8px 14px;background:var(--yellow)"><span style="font-weight:900">Words left in the hat</span><span class="display" style="font-size:28px">' + ch.wordsLeft + '</span></div>' +
+      '<div class="row between card flat" style="padding:8px 14px;background:var(--yellow)"><span style="font-weight:900">' + T('Words left in the hat') + '</span><span class="display" style="font-size:28px">' + ch.wordsLeft + '</span></div>' +
       '<div class="grow"></div>' +
-      '<div class="row">' + (host ? '<button class="btn light pop" style="flex:1;font-size:18px" data-act="endGame">End game</button>' : '') +
-        '<button class="btn pop" style="flex:2;font-size:20px;box-shadow:5px 5px 0 ' + next.color + '" data-act="nextTurn">' + (ch.nextHasWords ? 'Next: ' + esc(next.name) : 'See the winner') + '</button></div>';
+      '<div class="row">' + (host ? '<button class="btn light pop" style="flex:1;font-size:18px" data-act="endGame">' + T('End game') + '</button>' : '') +
+        '<button class="btn pop" style="flex:2;font-size:20px;box-shadow:5px 5px 0 ' + next.color + '" data-act="nextTurn">' + (ch.nextHasWords ? T('Next: {team}', { team: esc(teamName(next)) }) : T('See the winner')) + '</button></div>';
   }
 
   function charadesOver(ch) {
@@ -967,19 +1008,19 @@
     const w = winners[0];
     const best = ch.best;
     const host = state.me.isHost;
-    const line = teams.map((t, i) => t.name.split(' ')[0] + ' ' + ch.scores[i]).join(' · ');
+    const line = teams.map((t, i) => (lang === 'he' ? teamName(t) : t.name.split(' ')[0]) + ' ' + ch.scores[i]).join(' · ');
     return '<div class="grow"></div><div class="col center" style="gap:16px">' +
-      '<span class="label rise">' + (tie ? 'We have a' : 'And the winner is') + '</span>' +
+      '<span class="label rise">' + (tie ? T('We have a') : T('And the winner is')) + '</span>' +
       '<div style="position:relative;margin-top:30px">' +
         (tie ? '' : crownSvg()) +
-        '<div class="winner" style="' + (tie ? 'background:var(--yellow)' : teamStyle(w)) + '"><b>' + (tie ? 'Tie!' : esc(w.name)) + '</b><div style="font-weight:900;font-size:17px;margin-top:6px">' + esc(line) + '</div></div>' +
+        '<div class="winner" style="' + (tie ? 'background:var(--yellow)' : teamStyle(w)) + '"><b>' + (tie ? T('Tie!') : esc(teamName(w))) + '</b><div style="font-weight:900;font-size:17px;margin-top:6px">' + esc(line) + '</div></div>' +
       '</div>' +
       (!tie ? '<div class="row wrap center rise" style="animation-delay:.4s;gap:8px">' + w.members.map((id) => '<span class="chip" style="box-shadow:none;padding:4px 12px">' + esc(nameOf(id)) + '</span>').join('') + '</div>' : '') +
-      (best && best.points > 0 ? '<div class="pill rise" style="animation-delay:.6s;background:var(--yellow)">MVP: ' + esc(nameOf(best.actorId)) + ' · +' + best.points + ' in one turn</div>' : '') +
+      (best && best.points > 0 ? '<div class="pill rise" style="animation-delay:.6s;background:var(--yellow)">' + T('MVP: {name} · +{n} in one turn', { name: esc(nameOf(best.actorId)), n: best.points }) + '</div>' : '') +
     '</div><div class="grow"></div>' +
     (host
-      ? '<div class="row"><button class="btn light pop" style="flex:1;font-size:18px" data-act="rematch">Rematch</button><button class="btn pop" style="flex:2;font-size:21px;box-shadow:5px 5px 0 var(--mint)" data-act="toLobbyNow">Back to lobby</button></div>'
-      : '<div class="display center" style="font-size:20px">Host is choosing what\u2019s next…</div>');
+      ? '<div class="row"><button class="btn light pop" style="flex:1;font-size:18px" data-act="rematch">' + T('Rematch') + '</button><button class="btn pop" style="flex:2;font-size:21px;box-shadow:5px 5px 0 var(--mint)" data-act="toLobbyNow">' + T('Back to lobby') + '</button></div>'
+      : '<div class="display center" style="font-size:20px">' + T('Host is choosing what\u2019s next…') + '</div>');
   }
 
   function crownSvg() {
@@ -1028,7 +1069,7 @@
     return '<span class="rank">' + esc(c.rank) + '</span><span class="suit">' + SUIT[c.suit] + '</span>' + (winner ? '' : '<span class="by">' + esc(nameOf(c.by)) + '</span>');
   }
   function cardLabel(c) {
-    return c.rank + ' of ' + { H: 'hearts', D: 'diamonds', C: 'clubs', S: 'spades' }[c.suit] + ', drawn by ' + nameOf(c.by);
+    return T('{rank} of {suit}, drawn by {name}', { rank: c.rank, suit: T({ H: 'hearts', D: 'diamonds', C: 'clubs', S: 'spades' }[c.suit]), name: nameOf(c.by) });
   }
   const isHeart3 = (c) => c.rank === '3' && c.suit === 'H';
 
@@ -1036,7 +1077,7 @@
     const lay = deckLayout(he.deckSize);
     return '<div class="deck' + (lay.cols >= 8 ? ' tiny' : '') + '" style="--cols:' + lay.cols + ';--card-fs:' + lay.fs + 'px">' + he.cards.map((c) => {
       if (!c.rank) {
-        return '<button class="pcard back' + (canDraw ? ' can' : '') + (he.step === 'draw' && !canDraw ? ' locked' : '') + '" data-key="b' + c.i + '" data-act="draw" data-i="' + c.i + '" aria-label="Face-down card ' + (c.i + 1) + '"' + dis(!canDraw) + ' style="animation-delay:' + ((c.i % 7) * 0.12) + 's"></button>';
+        return '<button class="pcard back' + (canDraw ? ' can' : '') + (he.step === 'draw' && !canDraw ? ' locked' : '') + '" data-key="b' + c.i + '" data-act="draw" data-i="' + c.i + '" aria-label="' + T('Face-down card {n}', { n: c.i + 1 }) + '"' + dis(!canDraw) + ' style="animation-delay:' + ((c.i % 7) * 0.12) + 's"></button>';
       }
       const red = c.suit === 'H' || c.suit === 'D';
       return '<div class="pcard up' + (red ? ' red' : '') + (isHeart3(c) ? ' win' : '') + '" data-key="f' + c.i + '" role="img" aria-label="' + esc(cardLabel(c)) + '">' + cardFace(c) + '</div>';
@@ -1050,7 +1091,7 @@
       const win = c.rank && isHeart3(c);
       const style = 'left:calc((100% - 64px) * ' + p.fx.toFixed(4) + ');top:calc((100% - 90px) * ' + p.fy.toFixed(4) + ');z-index:' + (win ? 99999 : p.z) + ';transform:rotate(' + p.r + 'deg)' + (win ? ' scale(1.25)' : '');
       if (!c.rank) {
-        return '<button class="pcard pc back' + (canDraw ? '' : he.step === 'draw' ? ' locked' : '') + '" data-key="b' + c.i + '" data-pc="' + c.i + '" aria-label="Face-down card. Drag to move, tap to flip" style="' + style + '"></button>';
+        return '<button class="pcard pc back' + (canDraw ? '' : he.step === 'draw' ? ' locked' : '') + '" data-key="b' + c.i + '" data-pc="' + c.i + '" aria-label="' + T('Face-down card. Drag to move, tap to flip') + '" style="' + style + '"></button>';
       }
       const red = c.suit === 'H' || c.suit === 'D';
       return '<div class="pcard pc up' + (red ? ' red' : '') + (win ? ' win' : '') + '" data-key="f' + c.i + '" data-pc="' + c.i + '" role="img" aria-label="' + esc(cardLabel(c)) + '" style="' + style + '">' + cardFace(c, false) + '</div>';
@@ -1074,16 +1115,16 @@
     const idx = he.order.indexOf(he.current);
     const nextId = he.order.length > 1 ? he.order[(idx + 1) % he.order.length] : null;
     const upNext = !done && !mine && nextId === state.me.id;
-    const header = '<div class="row between">' + gameTag('hearts', '3 of Hearts · Round ' + he.round) + '<div class="row" style="gap:8px">' + lobbyButton() + muteButton() + '</div></div>';
+    const header = '<div class="row between">' + gameTag('hearts', T('3 of Hearts · Round {n}', { n: he.round })) + '<div class="row" style="gap:8px">' + lobbyButton() + muteButton() + '</div></div>';
     let banner;
     if (done) {
       const me = he.winnerId === state.me.id;
-      banner = '<div class="win-banner" data-key="win' + he.round + '"><b>' + (me ? 'YOU FOUND THE 3' : esc((player(he.winnerId) || { name: 'Someone' }).name).toUpperCase() + ' FOUND THE 3') + '<span style="color:var(--heart)">' + SUIT.H + '</span>!</b><span>Found on flip ' + he.drawn + ' of ' + he.deckSize + '</span></div>';
+      banner = '<div class="win-banner" data-key="win' + he.round + '"><b>' + (me ? T('YOU FOUND THE 3') : T('{name} FOUND THE 3', { name: esc((player(he.winnerId) || { name: T('Someone') }).name).toUpperCase() })) + '<span style="color:var(--heart)">' + SUIT.H + '</span>!</b><span>' + T('Found on flip {a} of {b}', { a: he.drawn, b: he.deckSize }) + '</span></div>';
     } else if (mine) {
-      banner = '<div class="myturn" data-key="mine' + he.drawn + '"><span class="hand">' + icon('hand', 34, 2.2) + '</span><div><b>YOUR TURN!</b><span>' + (he.table === 'messy' ? 'Drag cards around, tap one to flip it' : 'Tap any card to flip it') + '</span></div></div>';
+      banner = '<div class="myturn" data-key="mine' + he.drawn + '"><span class="hand">' + icon('hand', 34, 2.2) + '</span><div><b>' + T('YOUR TURN!') + '</b><span>' + (he.table === 'messy' ? T('Drag cards around, tap one to flip it') : T('Tap any card to flip it')) + '</span></div></div>';
     } else {
-      banner = '<div class="theirturn">' + (cur ? avatar(cur, 'lg') : '') + '<div><b>' + (cur ? esc(cur.name) + ' is flipping…' : 'Waiting…') + '</b><span>Cards are locked till your turn</span></div></div>' +
-        (upNext ? '<div class="upnext">You\u2019re up next. Get ready!</div>' : '');
+      banner = '<div class="theirturn">' + (cur ? avatar(cur, 'lg') : '') + '<div><b>' + (cur ? T('{name} is flipping…', { name: esc(cur.name) }) : T('Waiting…')) + '</b><span>' + T('Cards are locked till your turn') + '</span></div></div>' +
+        (upNext ? '<div class="upnext">' + T('You\u2019re up next. Get ready!') + '</div>' : '');
     }
     const order = '<div class="row wrap" style="gap:6px">' + he.order.map((id, i) => {
       const p = player(id);
@@ -1095,19 +1136,19 @@
       const tally = state.room.players
         .filter((p) => wins[p.id])
         .sort((a, b) => wins[b.id] - wins[a.id])
-        .map((p) => '<span class="chip" style="box-shadow:none">' + avatar(p) + '<span class="name">' + esc(nameOf(p.id)) + '</span><b class="display" style="font-size:18px;margin-left:4px">' + wins[p.id] + '</b></span>')
+        .map((p) => '<span class="chip" style="box-shadow:none">' + avatar(p) + '<span class="name">' + esc(nameOf(p.id)) + '</span><b class="display" style="font-size:18px;margin-inline-start:4px">' + wins[p.id] + '</b></span>')
         .join('');
-      footer = (tally ? '<section class="card flat col" style="padding:12px"><div style="font-weight:900;font-size:14px">Tonight\u2019s wins</div><div class="row wrap" style="gap:6px">' + tally + '</div></section>' : '') +
+      footer = (tally ? '<section class="card flat col" style="padding:12px"><div style="font-weight:900;font-size:14px">' + T('Tonight\u2019s wins') + '</div><div class="row wrap" style="gap:6px">' + tally + '</div></section>' : '') +
         (host
-          ? '<div class="row"><button class="btn light pop" style="flex:1;font-size:18px" data-act="toLobbyNow">Lobby</button><button class="btn pop" style="flex:2;font-size:22px;box-shadow:5px 5px 0 var(--pink)" data-act="heartsAgain">Deal again</button></div>'
-          : '<div class="display center" style="font-size:20px">Host is dealing again…</div>');
+          ? '<div class="row"><button class="btn light pop" style="flex:1;font-size:18px" data-act="toLobbyNow">' + T('Lobby') + '</button><button class="btn pop" style="flex:2;font-size:22px;box-shadow:5px 5px 0 var(--pink)" data-act="heartsAgain">' + T('Deal again') + '</button></div>'
+          : '<div class="display center" style="font-size:20px">' + T('Host is dealing again…') + '</div>');
     } else {
-      footer = '<div class="center small">' + he.drawn + ' of ' + he.deckSize + ' cards flipped</div>' +
-        (host && !mine && cur ? '<button class="mini pop" style="align-self:center" data-act="skipDrawer">Skip ' + esc(cur.name) + '\u2019s turn</button>' : '');
+      footer = '<div class="center small">' + T('{a} of {b} cards flipped', { a: he.drawn, b: he.deckSize }) + '</div>' +
+        (host && !mine && cur ? '<button class="mini pop" style="align-self:center" data-act="skipDrawer">' + T('Skip {name}\u2019s turn', { name: esc(cur.name) }) + '</button>' : '');
     }
     return '<div class="screen' + (mine ? ' turn-on' : '') + '">' + offlineBar() + (mine ? '<div class="turn-frame" aria-hidden="true"></div>' : '') + (done ? confetti() : '') + header +
       banner + order +
-      (!he.playing ? '<div class="card dashed center" style="font-weight:900">You joined mid-round. You\u2019re in from the next deal.</div>' : '') +
+      (!he.playing ? '<div class="card dashed center" style="font-weight:900">' + T('You joined mid-round. You\u2019re in from the next deal.') + '</div>' : '') +
       table + footer +
     '</div>';
   }
@@ -1115,7 +1156,7 @@
   // ---------- Guess Who ----------
 
   function personPic(person, holder, big) {
-    if (person && person.hasImage) return '<img src="' + esc(imgUrl(person.id)) + '" alt="' + esc(person.name || 'Photo') + '">';
+    if (person && person.hasImage) return '<img src="' + esc(imgUrl(person.id)) + '" alt="' + esc(person.name || T('Photo')) + '">';
     const letter = person && person.name ? person.name.charAt(0).toUpperCase() : '?';
     return '<span class="initial" style="' + (big ? 'font-size:72px;' : '') + '">' + esc(letter) + '</span>';
   }
@@ -1124,11 +1165,11 @@
   const NOTE_BG = { yes: 'var(--mint)', no: 'var(--tomato)', maybe: 'var(--yellow)' };
 
   function forehead(person) {
-    if (!person) return '<span class="sticker">Someone who left</span>';
+    if (!person) return '<span class="sticker">' + T('Someone who left') + '</span>';
     if (person.hasImage) {
-      return '<span class="sticker pic"><img src="' + esc(imgUrl(person.id)) + '" alt="' + esc(person.name || 'Photo') + '">' + (person.name ? '<b>' + esc(person.name) + '</b>' : '') + '</span>';
+      return '<span class="sticker pic"><img src="' + esc(imgUrl(person.id)) + '" alt="' + esc(person.name || T('Photo')) + '">' + (person.name ? '<b>' + esc(person.name) + '</b>' : '') + '</span>';
     }
-    return '<span class="sticker">' + esc(person.name || 'Photo') + '</span>';
+    return '<span class="sticker">' + esc(person.name || T('Photo')) + '</span>';
   }
 
   function whoFinal(wa) {
@@ -1144,84 +1185,84 @@
       const p = player(f.playerId);
       return '<div class="step rise" style="animation-delay:' + [0.25, 0, 0.4][i] + 's">' +
         (nums[i] === 1 ? crownSvg().replace('position:absolute;top:-48px;left:50%;margin-left:-40px', 'width:44px;height:33px') : '') +
-        avatar(p, 'lg') + '<b>' + esc(nameOf(f.playerId)) + '</b><span>was ' + esc(f.person && f.person.name ? f.person.name : 'a photo') + '</span>' +
+        avatar(p, 'lg') + '<b>' + esc(nameOf(f.playerId)) + '</b><span>' + T('was {who}', { who: esc(f.person && f.person.name ? f.person.name : T('a photo')) }) + '</span>' +
         '<div class="block" style="height:' + heights[i] + 'px;background:' + bgs[i] + '">' + nums[i] + '</div></div>';
     }).join('') + '</div>';
     const rest = list.slice(3).map((f) => {
       const p = player(f.playerId);
-      return '<div class="final-row rise"><span class="display" style="font-size:22px;width:30px">' + (f.place || '–') + '</span>' + avatar(p) + '<b style="flex:1">' + esc(nameOf(f.playerId)) + '</b><span class="muted">' + (f.place ? 'was ' : 'didn\u2019t get ') + esc(f.person && f.person.name ? f.person.name : 'a photo') + '</span></div>';
+      return '<div class="final-row rise"><span class="display" style="font-size:22px;width:30px">' + (f.place || '–') + '</span>' + avatar(p) + '<b style="flex:1">' + esc(nameOf(f.playerId)) + '</b><span class="muted">' + T(f.place ? 'was {who}' : 'didn\u2019t get {who}', { who: esc(f.person && f.person.name ? f.person.name : T('a photo')) }) + '</span></div>';
     }).join('');
-    return '<h1 class="display h1" style="text-align:center">Final order</h1>' + pod + rest +
+    return '<h1 class="display h1" style="text-align:center">' + T('Final order') + '</h1>' + pod + rest +
       '<div class="grow"></div>' +
       (host
-        ? '<div class="row"><button class="btn light pop" style="flex:1;font-size:18px" data-act="toLobbyNow">Lobby</button><button class="btn pop" style="flex:2;font-size:21px;box-shadow:5px 5px 0 var(--grape)" data-act="whoAgain">New round</button></div>'
-        : '<div class="center muted">The host starts a new round.</div>');
+        ? '<div class="row"><button class="btn light pop" style="flex:1;font-size:18px" data-act="toLobbyNow">' + T('Lobby') + '</button><button class="btn pop" style="flex:2;font-size:21px;box-shadow:5px 5px 0 var(--grape)" data-act="whoAgain">' + T('New round') + '</button></div>'
+        : '<div class="center muted">' + T('The host starts a new round.') + '</div>');
   }
 
   function whoamiScreen() {
     const wa = state.whoami;
     const host = state.me.isHost;
-    const header = '<div class="row between">' + gameTag('whoami', 'Guess Who · Round ' + wa.round) + '<div class="row" style="gap:8px">' + lobbyButton() + muteButton() + '</div></div>';
+    const header = '<div class="row between">' + gameTag('whoami', T('Guess Who · Round {n}', { n: wa.round })) + '<div class="row" style="gap:8px">' + lobbyButton() + muteButton() + '</div></div>';
     if (wa.done) return '<div class="screen">' + offlineBar() + confetti() + header + whoFinal(wa) + '</div>';
     const solvedMe = wa.solved.includes(state.me.id);
     let meCard = '';
     if (!wa.playing) {
-      meCard = '<div class="card dashed center" style="font-weight:900">You joined mid-round. You\u2019ll get someone next round. Help the others guess!</div>';
+      meCard = '<div class="card dashed center" style="font-weight:900">' + T('You joined mid-round. You\u2019ll get someone next round. Help the others guess!') + '</div>';
     } else if (wa.me && wa.me.hidden) {
       const sure = ui.confirm === 'gotit';
       meCard = '<section class="me-card"><div class="mystery"><span>?</span></div>' +
-        '<div class="info"><div class="display" style="font-size:24px">Your forehead</div>' +
-          '<div class="muted" style="font-size:13px">Everyone sees it but you. Ask yes or no questions.</div>' +
-          '<button class="mini pop' + (sure ? ' yellow' : '') + '" style="align-self:flex-start" data-act="gotIt">' + (sure ? 'Sure? Tap to reveal' : icon('check', 18, 3) + 'I figured it out!') + '</button>' +
+        '<div class="info"><div class="display" style="font-size:24px">' + T('Your forehead') + '</div>' +
+          '<div class="muted" style="font-size:13px">' + T('Everyone sees it but you. Ask yes or no questions.') + '</div>' +
+          '<button class="mini pop' + (sure ? ' yellow' : '') + '" style="align-self:flex-start" data-act="gotIt">' + (sure ? T('Sure? Tap to reveal') : icon('check', 18, 3) + T('I figured it out!')) + '</button>' +
         '</div></section>';
     } else {
       const place = wa.solved.indexOf(state.me.id) + 1;
-      meCard = '<section class="solved-card popin"><span class="place">#' + place + '</span><div><span class="label">You got it! You were</span>' +
-        '<div class="display" style="font-size:30px;line-height:1.05;overflow-wrap:anywhere">' + esc(wa.me && wa.me.name ? wa.me.name : 'This one!') + '</div>' +
-        '<span style="font-weight:800;font-size:13px">Help the others figure theirs out!</span></div></section>';
+      meCard = '<section class="solved-card popin"><span class="place">#' + place + '</span><div><span class="label">' + T('You got it! You were') + '</span>' +
+        '<div class="display" style="font-size:30px;line-height:1.05;overflow-wrap:anywhere">' + esc(wa.me && wa.me.name ? wa.me.name : T('This one!')) + '</div>' +
+        '<span style="font-weight:800;font-size:13px">' + T('Help the others figure theirs out!') + '</span></div></section>';
     }
     const tab = ui.whoTab === 'notes' && wa.playing ? 'notes' : 'all';
     const left = wa.others.filter((o) => !wa.solved.includes(o.playerId));
     const tabs = wa.playing
-      ? '<div class="seg tabs" role="tablist"><button role="tab" class="' + (tab === 'all' ? 'on' : '') + '" data-act="whoTab" data-tab="all">Still guessing (' + left.length + ')</button><button role="tab" class="' + (tab === 'notes' ? 'on' : '') + '" data-act="whoTab" data-tab="notes">My notes (' + wa.notes.length + ')</button></div>'
+      ? '<div class="seg tabs" role="tablist"><button role="tab" class="' + (tab === 'all' ? 'on' : '') + '" data-act="whoTab" data-tab="all">' + T('Still guessing ({n})', { n: left.length }) + '</button><button role="tab" class="' + (tab === 'notes' ? 'on' : '') + '" data-act="whoTab" data-tab="notes">' + T('My notes ({n})', { n: wa.notes.length }) + '</button></div>'
       : '';
     let body;
     if (tab === 'notes') {
       const has = !!ui.noteQ.trim();
       body = '<section class="card flat col notes" style="padding:12px;gap:10px">' +
-        '<div class="row between"><label for="noteq" class="display" style="font-size:20px">What I asked</label><span class="small" style="color:var(--muted)">Only you see this</span></div>' +
-        '<input id="noteq" class="field" data-model="noteQ" value="' + esc(ui.noteQ) + '" maxlength="80" placeholder="e.g. Am I an actor?" autocomplete="off">' +
+        '<div class="row between"><label for="noteq" class="display" style="font-size:20px">' + T('What I asked') + '</label><span class="small" style="color:var(--muted)">' + T('Only you see this') + '</span></div>' +
+        '<input id="noteq" class="field" data-model="noteQ" value="' + esc(ui.noteQ) + '" maxlength="80" placeholder="' + T('e.g. Am I an actor?') + '" autocomplete="off">' +
         '<div class="grid3" style="gap:8px">' + ['yes', 'no', 'maybe'].map((a) =>
-          '<button class="mini pop" style="justify-content:center;min-height:44px;background:' + NOTE_BG[a] + '" data-act="addNote" data-a="' + a + '"' + dis(!has) + '>' + NOTE_LABEL[a] + '</button>').join('') + '</div>' +
+          '<button class="mini pop" style="justify-content:center;min-height:44px;background:' + NOTE_BG[a] + '" data-act="addNote" data-a="' + a + '"' + dis(!has) + '>' + T(NOTE_LABEL[a]) + '</button>').join('') + '</div>' +
         (wa.notes.length
           ? '<div class="col" style="gap:4px">' + wa.notes.slice().reverse().map((n) =>
-            '<div class="note-row" data-key="n' + esc(n.id) + '"><span>' + esc(n.q) + '</span><span class="row" style="gap:6px"><b style="background:' + NOTE_BG[n.a] + '">' + NOTE_LABEL[n.a] + '</b><button class="x" data-act="removeNote" data-id="' + esc(n.id) + '" aria-label="Delete note">×</button></span></div>').join('') + '</div>'
-          : '<div class="muted">Write each question you ask and what they answered.</div>') +
+            '<div class="note-row" data-key="n' + esc(n.id) + '"><span>' + esc(n.q) + '</span><span class="row" style="gap:6px"><b style="background:' + NOTE_BG[n.a] + '">' + T(NOTE_LABEL[n.a]) + '</b><button class="x" data-act="removeNote" data-id="' + esc(n.id) + '" aria-label="' + T('Delete note') + '">×</button></span></div>').join('') + '</div>'
+          : '<div class="muted">' + T('Write each question you ask and what they answered.') + '</div>') +
       '</section>';
     } else {
       body = (left.length
         ? '<div class="col" style="gap:8px">' + left.map((o) => {
           const p = player(o.playerId);
           return '<div class="fh-row" data-key="' + esc(o.playerId + ':' + (o.person ? o.person.id : '')) + '">' +
-            '<div class="who-col">' + avatar(p, 'lg') + '<b>' + esc(p ? p.name : 'Someone') + '</b></div>' +
-            '<div class="col" style="gap:4px;flex:1;min-width:0"><span class="muted" style="font-size:12px">' + esc(p ? p.name : 'Their') + '\u2019s forehead says</span>' + forehead(o.person) + '</div>' +
-            (o.addedByMe ? '<span class="mine-tag">you added</span>' : '') +
+            '<div class="who-col">' + avatar(p, 'lg') + '<b>' + esc(p ? p.name : T('Someone')) + '</b></div>' +
+            '<div class="col" style="gap:4px;flex:1;min-width:0"><span class="muted" style="font-size:12px">' + (p ? T('{name}\u2019s forehead says', { name: esc(p.name) }) : T('Their forehead says')) + '</span>' + forehead(o.person) + '</div>' +
+            (o.addedByMe ? '<span class="mine-tag">' + T('you added') + '</span>' : '') +
           '</div>';
         }).join('') + '</div>'
-        : '<div class="card dashed center" style="font-weight:900">Everyone else figured it out!</div>') +
+        : '<div class="card dashed center" style="font-weight:900">' + T('Everyone else figured it out!') + '</div>') +
         (wa.solved.length
-          ? '<div class="row wrap" style="gap:6px"><span style="font-weight:900;font-size:13px">Figured out:</span>' + wa.solved.map((id, i) =>
+          ? '<div class="row wrap" style="gap:6px"><span style="font-weight:900;font-size:13px">' + T('Figured out:') + '</span>' + wa.solved.map((id, i) =>
             '<span class="done-chip popin" data-key="d' + esc(id) + '"><i>' + (i + 1) + '</i>' + esc(nameOf(id)) + '</span>').join('') + '</div>'
           : '');
     }
     const sureAll = ui.confirm === 'revealAll';
     return '<div class="screen">' + offlineBar() + header +
-      '<div class="center small" style="margin-top:-6px">' + wa.solved.length + ' of ' + wa.total + ' figured out</div>' +
+      '<div class="center small" style="margin-top:-6px">' + T('{a} of {b} figured out', { a: wa.solved.length, b: wa.total }) + '</div>' +
       meCard + tabs + body +
       '<div class="grow"></div>' +
       (host
-        ? '<button class="btn light pop" style="font-size:18px' + (sureAll ? ';background:var(--yellow)' : '') + '" data-act="revealAll">' + (sureAll ? 'Sure? Ends the round for everyone' : 'End round · show the order') + '</button>'
-        : '<div class="center muted">Guessing happens out loud. When everyone\u2019s figured out, you\u2019ll see who won.</div>') +
+        ? '<button class="btn light pop" style="font-size:18px' + (sureAll ? ';background:var(--yellow)' : '') + '" data-act="revealAll">' + (sureAll ? T('Sure? Ends the round for everyone') : T('End round · show the order')) + '</button>'
+        : '<div class="center muted">' + T('Guessing happens out loud. When everyone\u2019s figured out, you\u2019ll see who won.') + '</div>') +
     '</div>';
   }
 
@@ -1240,7 +1281,7 @@
   }
 
   function render() {
-    const html = screenHtml() + (session && state ? helpPopup() : '') + (ui.toast ? '<div class="toast" role="status" data-key="t' + ui.toast.id + '">' + esc(ui.toast.text) + '</div>' : '');
+    const html = screenHtml() + (session && state ? helpPopup() : '') + (ui.toast ? '<div class="toast" role="status" data-key="t' + ui.toast.id + '">' + esc(TM(ui.toast.text)) + '</div>' : '');
     const next = document.createElement('div');
     next.innerHTML = html;
     morphChildren(root, next);
@@ -1310,6 +1351,12 @@
   // ---------- actions from taps ----------
 
   const actions = {
+    lang() {
+      lang = lang === 'he' ? 'en' : 'he';
+      I18N.save(lang);
+      applyLang();
+      render();
+    },
     help(el) {
       if (!RULES[el.dataset.game]) return;
       ui.help = { game: el.dataset.game, step: 0 };
@@ -1391,7 +1438,7 @@
     },
     async invite() {
       const url = location.origin + '/r/' + state.room.code;
-      const text = 'Join my Bros room! Code: ' + state.room.code;
+      const text = T('Join my Bros room! Code: {code}', { code: state.room.code });
       try {
         if (navigator.share) {
           await navigator.share({ title: 'Bros', text, url });
@@ -1594,8 +1641,10 @@
     if (!ui.help) return;
     const max = RULES[ui.help.game].length - 1;
     if (e.key === 'Escape') actions.helpClose();
-    else if (e.key === 'ArrowRight' && ui.help.step < max) { ui.help.step++; render(); }
-    else if (e.key === 'ArrowLeft' && ui.help.step > 0) { ui.help.step--; render(); }
+    const fwd = lang === 'he' ? 'ArrowLeft' : 'ArrowRight';
+    const bwd = lang === 'he' ? 'ArrowRight' : 'ArrowLeft';
+    if (e.key === fwd && ui.help.step < max) { ui.help.step++; render(); }
+    else if (e.key === bwd && ui.help.step > 0) { ui.help.step--; render(); }
   });
   root.addEventListener('keydown', (e) => {
     const el = e.target;
@@ -1742,6 +1791,7 @@
     history.replaceState(null, '', '/r/' + session.code);
     connect();
   }
+  applyLang();
   render();
   if (link && !session) actions.goJoin();
 })();

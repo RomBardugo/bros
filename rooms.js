@@ -321,7 +321,9 @@ function createStore(opts = {}) {
       participants: ids,
       imposters,
       word: secret.word,
+      wordHe: secret.wordHe,
       category: secret.category,
+      categoryHe: secret.categoryHe,
       seen: [],
       order,
       turn: 0,
@@ -417,8 +419,11 @@ function createStore(opts = {}) {
     const eligible = (t) => all.filter((w) => w.by == null || teamOf.get(w.by) !== t).length;
     const short = () => all.length < WORDS_PER_PLAYER * room.players.length || teams.some((size, t) => eligible(t) < WORDS_PER_PLAYER * Math.max(1, size));
     const taken = new Set(all.map((w) => w.text.toLowerCase()));
-    const extra = shuffle(CHARADES_WORDS.filter((w) => !taken.has(w.toLowerCase())));
-    while (short() && extra.length) all.push({ id: newId(), text: extra.pop(), by: null });
+    const extra = shuffle(CHARADES_WORDS.filter(([en, he]) => !taken.has(en.toLowerCase()) && !taken.has(he)));
+    while (short() && extra.length) {
+      const [text, he] = extra.pop();
+      all.push({ id: newId(), text, he, by: null });
+    }
     return all;
   }
 
@@ -489,6 +494,7 @@ function createStore(opts = {}) {
     const pick = pool[randInt(pool.length)];
     ch.current.wordId = pick.id;
     ch.current.wordText = pick.text;
+    ch.current.wordHe = pick.he || null;
   }
 
   function beginAct(room) {
@@ -497,7 +503,7 @@ function createStore(opts = {}) {
     ch.step = 'act';
     ch.countdownEndsAt = null;
     ch.endsAt = now() + room.settings.turnSeconds * 1000;
-    ch.current = { wordId: null, wordText: null, log: [] };
+    ch.current = { wordId: null, wordText: null, wordHe: null, log: [] };
     setTimer(room, 'turn', room.settings.turnSeconds * 1000, () => endTurn(room));
     drawWord(room);
   }
@@ -806,10 +812,11 @@ function createStore(opts = {}) {
       const cur = ch.current;
       if (!cur || !cur.wordId) throw new GameError('No word on screen');
       if (a.result !== 'got' && a.result !== 'skip') throw new GameError('Got it or skip?');
-      cur.log.push({ wordId: cur.wordId, text: cur.wordText, ok: a.result === 'got' });
+      cur.log.push({ wordId: cur.wordId, text: cur.wordText, he: cur.wordHe || null, ok: a.result === 'got' });
       ch.used.add(cur.wordId);
       cur.wordId = null;
       cur.wordText = null;
+      cur.wordHe = null;
       drawWord(room);
     } },
     endTurnNow: { fn(room, me) {
@@ -1018,7 +1025,9 @@ function createStore(opts = {}) {
         playing,
         role: playing ? (isImp ? 'imposter' : 'word') : null,
         word: playing && !isImp ? im.word : null,
+        wordHe: playing && !isImp ? im.wordHe : null,
         category: playing ? im.category : null,
+        categoryHe: playing ? im.categoryHe : null,
         imposterCount: im.imposters.length,
         participants: im.participants.filter((id) => exists.has(id)),
         seen: im.seen.slice(),
@@ -1034,7 +1043,7 @@ function createStore(opts = {}) {
         result: im.result ? { ...im.result, tally: im.result.tally.map((t) => ({ ...t })) } : null,
         impsLeft: im.alive.filter((id) => im.imposters.includes(id)).length,
         winner: im.winner,
-        reveal: im.step === 'over' ? { imposters: im.imposters.slice(), word: im.word, category: im.category } : null,
+        reveal: im.step === 'over' ? { imposters: im.imposters.slice(), word: im.word, wordHe: im.wordHe, category: im.category, categoryHe: im.categoryHe } : null,
       };
     }
 
@@ -1062,12 +1071,13 @@ function createStore(opts = {}) {
         wordsLeft: wordsLeft(ch),
         totalWords: ch.words.length,
         word: seesWord && ch.current ? ch.current.wordText : null,
+        wordHe: seesWord && ch.current ? ch.current.wordHe : null,
         live: ch.step === 'act' && ch.current ? {
           got: ch.current.log.filter((e) => e.ok).length,
           skipped: ch.current.log.filter((e) => !e.ok).length,
           wordNumber: ch.current.log.length + 1,
         } : null,
-        lastTurn: last ? { team: last.team, actorId: last.actorId, log: last.log.map((e) => ({ word: e.text, ok: e.ok })) } : null,
+        lastTurn: last ? { team: last.team, actorId: last.actorId, log: last.log.map((e) => ({ word: e.text, wordHe: e.he || null, ok: e.ok })) } : null,
         turnsPlayed: ch.history.length,
         best,
       };
