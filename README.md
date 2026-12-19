@@ -3,12 +3,12 @@
 Live party games for a group. Everyone plays from their own phone: the host creates a room, friends join with a 4-letter code, and the host picks the game.
 
 Games:
-- **Imposter**: everyone gets the same secret word except the imposter(s), who only get a category hint. Hold the card to peek, talk it out in speaking order, then the host reveals who it was. No sound, so no phone gives the imposter away.
+- **Imposter**: everyone gets the same secret word except the imposter(s), who only get a category hint. Hold the card to peek, talk it out in speaking order (15 seconds per bro still in, so the clock shrinks as bros get voted out), then vote on the phones: tap a bro and everyone sees who voted for who; switch by tapping someone else. An imposter who gets away gets one shot at typing the word: right wins it, wrong hands the win to the crew. No sound, so no phone gives the imposter away.
 - **Charades**: players drop words in the hat, the host sets the teams and picks who acts. The actor and the host see the word; the host taps Got it (+1) or Skip (−1). Skipped words go back in the hat. Game sounds included, with a mute button.
-- **3 of Hearts**: a deck of face-down cards. Players take turns flipping one; whoever flips the 3 of hearts wins. The host picks the deck: one card per player (someone wins in a single round) or the full 52. Wins are tallied for the night.
+- **3 of Hearts**: a deck of face-down cards. Players take turns flipping one; whoever flips the 3 of hearts wins. The host picks the deck: one card per player (someone wins in a single round) or the full 52. On the messy pile, the bro whose turn it is can drag cards around and every phone watches them move; nobody else can touch the cards. Wins are tallied for the night.
 - **Guess Who**: everyone adds people to a pool (a name, a photo, or both). Each player is given a different person from the pool, never one they added. Every phone shows everyone else's person but hides your own. The guessing happens out loud; tap "I guessed it!" to see yours. The host can reveal everyone or deal a new round.
 
-Every phone picks its own language: English or Hebrew (the small US / Israel flags on the home screen, the name tag and the lobby). The choice is saved on the phone, Hebrew phones get a right-to-left layout, and a mixed group plays together fine: Imposter's secret word and the Charades extra words arrive in both languages, and each phone shows its own. Every Hebrew string lives in `i18n.js`, keyed by the English text; new text in `app.js` goes through `T('...')` and needs a Hebrew line there.
+The host picks the language for the whole room: English (default) or Hebrew, with the small US / Israel flags when creating the room and in the lobby. Everyone in the room follows it, and Hebrew gets a right-to-left layout. Every Hebrew string lives in `i18n.js`, keyed by the English text; new text in `app.js` goes through `T('...')` and needs a Hebrew line there.
 
 Every game has a yellow "?" button (in the lobby and at the top of the game) that opens a short step-by-step "How to play" popup. The steps live in `RULES` in `app.js`.
 
@@ -74,4 +74,4 @@ test/
 - 12 players per room; 5 Charades words and 5 Guess Who people per player; 1–3 imposters; 2–4 teams.
 - Rooms are in memory and close after 6 hours with nobody connected.
 - Fonts load from Google Fonts. Self-host them if you want the app to work fully offline.
-- Ideas: on-phone voting for Imposter, renaming teams, more word packs, and persisting rooms in Redis so you can run more than one server.
+- Ideas: renaming teams, more word packs, and persisting rooms in Redis so you can run more than one server.

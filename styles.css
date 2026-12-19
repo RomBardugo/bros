@@ -96,8 +96,8 @@ a { color: var(--ink); }
 .logo span { font-family: var(--display); font-size: 46px; line-height: 1; }
 .join-card { background: var(--blue); color: #fff; border: 3px solid var(--ink); border-radius: 24px; box-shadow: 6px 6px 0 var(--ink); padding: 18px; display: flex; flex-direction: column; gap: 12px; }
 .join-card .field { color: var(--ink); }
-.join-card .go { height: 56px; padding: 0 20px; border: 3px solid var(--ink); border-radius: 16px; background: var(--yellow); color: var(--ink); box-shadow: 4px 4px 0 var(--ink); font-weight: 900; font-size: 18px; }
-.join-card .go:disabled { background: var(--off); color: #7A6E50; box-shadow: none; }
+.go { height: 56px; padding: 0 20px; border: 3px solid var(--ink); border-radius: 16px; background: var(--yellow); color: var(--ink); box-shadow: 4px 4px 0 var(--ink); font-weight: 900; font-size: 18px; }
+.go:disabled { background: var(--off); color: #7A6E50; box-shadow: none; }
 .float { animation: float 3s ease-in-out infinite; }
 
 /* Name tag */
@@ -289,6 +289,8 @@ a { color: var(--ink); }
 
 /* ---------- game night fixes ---------- */
 .act-buttons .judge { min-height: 0; }
+.avatar.xs { width: 22px; height: 22px; border-width: 2px; font-size: 12px; }
+.voters { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 4px; }
 .avatar.xl { width: 84px; height: 84px; border-width: 3px; font-size: 42px; }
 .spk.out { opacity: .45; text-decoration: line-through; }
 .seg.tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
@@ -321,8 +323,9 @@ a { color: var(--ink); }
 
 /* 3 of Hearts: messy pile */
 .pile { position: relative; height: 470px; flex: none; border: 3px solid var(--ink); border-radius: 26px; background: var(--mint); background-image: radial-gradient(rgba(26, 26, 26, .12) 1.5px, transparent 2px); background-size: 18px 18px; overflow: hidden; touch-action: none; }
-.pcard.pc { position: absolute; width: 64px; height: 90px; aspect-ratio: auto; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; --card-fs: 15px; transition: box-shadow .15s; }
-.pcard.pc.drag { cursor: grabbing; box-shadow: 10px 12px 0 rgba(26, 26, 26, .35); }
+.pcard.pc { position: absolute; width: 64px; height: 90px; aspect-ratio: auto; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; --card-fs: 15px; transition: box-shadow .15s, left .14s linear, top .14s linear; }
+.pcard.pc.locked { cursor: default; opacity: .85; }
+.pcard.pc.drag { cursor: grabbing; box-shadow: 10px 12px 0 rgba(26, 26, 26, .35); transition: box-shadow .15s; }
 .pcard.pc.up .by { font-size: 9px; line-height: 13px; }
 
 /* Imposter: vote + results */

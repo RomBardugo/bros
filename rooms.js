@@ -13,7 +13,8 @@ const NOTE_ANSWERS = ['yes', 'no', 'maybe'];
 const WORDS_PER_PLAYER = 5;
 const PEOPLE_PER_PLAYER = 5;
 const MAX_IMAGE_BYTES = 250 * 1024;
-const TALK_MS = 120000;
+const TALK_PER_PLAYER_MS = 15000; // talk time is 15 seconds for every bro still in
+const LANGS = ['en', 'he'];
 const COUNTDOWN_MS = 3000;
 const TURN_CHOICES = [30, 45, 60, 90];
 const IDLE_ROOM_MS = 6 * 60 * 60 * 1000;
@@ -146,14 +147,14 @@ function createStore(opts = {}) {
     return player;
   }
 
-  function createRoom(name, vibe) {
+  function createRoom(name, vibe, lang) {
     const code = newCode();
     const room = {
       code,
       hostId: null,
       game: 'imposter',
       stage: 'lobby',
-      settings: { imposters: 1, teamCount: 2, turnSeconds: 60, deck: 'full', decks: 1, table: 'messy' },
+      settings: { imposters: 1, teamCount: 2, turnSeconds: 60, deck: 'full', decks: 1, table: 'messy', lang: LANGS.includes(lang) ? lang : 'en' },
       players: [],
       imposter: null,
       imposterScore: { crew: 0, imposters: 0 },
@@ -188,7 +189,7 @@ function createStore(opts = {}) {
   function roomInfo(code) {
     const room = findRoom(code);
     if (!room) return { exists: false };
-    return { exists: true, code: room.code, players: room.players.length, full: room.players.length >= MAX_PLAYERS, game: room.game, stage: room.stage };
+    return { exists: true, code: room.code, lang: room.settings.lang, players: room.players.length, full: room.players.length >= MAX_PLAYERS, game: room.game, stage: room.stage };
   }
 
   function resolve(token) {
@@ -257,8 +258,10 @@ function createStore(opts = {}) {
       delete im.votes[playerId];
       for (const voter of Object.keys(im.votes)) if (im.votes[voter] === playerId) delete im.votes[voter];
       if (im.turn >= im.order.length) im.turn = 0;
+      if (im.guesses) delete im.guesses[playerId];
       maybeStartTalk(room);
-      if (!checkImposterEnd(room)) maybeCountVotes(room);
+      if (im.step === 'guess') checkGuessDone(room);
+      else if (!checkImposterEnd(room)) maybeCountVotes(room);
     }
     const ch = room.charades;
     if (ch && ch.actorId === playerId) {
@@ -327,12 +330,14 @@ function createStore(opts = {}) {
       seen: [],
       order,
       turn: 0,
-      timer: { running: false, endsAt: null, remainingMs: TALK_MS },
+      timer: { running: false, endsAt: null, remainingMs: TALK_PER_PLAYER_MS * ids.length },
       alive: ids.slice(), // still in the game
       out: [], // { id, wasImposter } in the order they were voted out
-      votes: {}, // voterId -> targetId, secret until everyone voted
-      result: null, // last vote: { outId, wasImposter, tie, tally }
+      votes: {}, // voterId -> targetId, everyone sees them live
+      result: null, // last vote: { outId, wasImposter, tie, tally, votes }
       winner: null, // 'crew' | 'imposters'
+      guesses: {}, // imposterId -> { text, ok }: an uncaught imposter's last shot at the word
+      guessedBy: null, // the imposter who named the word
       voteRound: 0,
     };
   }
@@ -344,24 +349,85 @@ function createStore(opts = {}) {
     if (im.participants.length && im.participants.every((id) => im.seen.includes(id))) im.step = 'talk';
   }
 
+  // 15 seconds per bro still in, so the clock shrinks as bros get voted out.
+  function talkMs(im) {
+    return TALK_PER_PLAYER_MS * Math.max(1, im.alive.length);
+  }
+
   function resetTalk(room) {
     const im = room.imposter;
     stopTimer(room, 'talk');
-    im.timer = { running: false, endsAt: null, remainingMs: TALK_MS };
+    im.timer = { running: false, endsAt: null, remainingMs: talkMs(im) };
     im.order = im.order.filter((id) => im.alive.includes(id));
     im.turn = 0;
   }
 
-  // Imposters win once they are as many as the crew left; the crew wins when every imposter is out.
+  // The crew wins when every imposter is out. Once the imposters are as many as the crew left,
+  // they got away, and get one shot each at typing the word: right wins it, wrong hands it to the crew.
   function checkImposterEnd(room) {
     const im = room.imposter;
     if (!im || im.winner) return false;
+    if (im.step === 'guess') return true;
     const impsAlive = im.alive.filter((id) => im.imposters.includes(id)).length;
     const crewAlive = im.alive.length - impsAlive;
-    let winner = null;
-    if (impsAlive === 0) winner = 'crew';
-    else if (impsAlive >= crewAlive) winner = 'imposters';
-    if (!winner) return false;
+    if (impsAlive === 0) {
+      finishImposter(room, 'crew');
+      return true;
+    }
+    if (impsAlive >= crewAlive) {
+      stopTimer(room, 'talk');
+      im.timer.running = false;
+      im.timer.endsAt = null;
+      im.guesses = {};
+      im.step = 'guess';
+      return true;
+    }
+    return false;
+  }
+
+  function guessers(im) {
+    return im.alive.filter((id) => im.imposters.includes(id));
+  }
+
+  function checkGuessDone(room) {
+    const im = room.imposter;
+    if (!im || im.step !== 'guess') return;
+    const left = guessers(im);
+    if (!left.length) return finishImposter(room, 'crew');
+    if (left.some((id) => im.guesses[id] && im.guesses[id].ok)) return finishImposter(room, 'imposters');
+    if (left.every((id) => im.guesses[id])) finishImposter(room, 'crew');
+  }
+
+  // Lenient match: case, spaces, punctuation, Hebrew vowel marks and final letters don't matter,
+  // and one typo is fine in longer words.
+  function normWord(s) {
+    return String(s || '').toLowerCase().normalize('NFKD')
+      .replace(/[\u0300-\u036f\u0591-\u05C7]/g, '')
+      .replace(/[ךםןףץ]/g, (c) => ({ 'ך': 'כ', 'ם': 'מ', 'ן': 'נ', 'ף': 'פ', 'ץ': 'צ' }[c]))
+      .replace(/^the\s+/, '')
+      .replace(/[^\p{L}\p{N}]/gu, '');
+  }
+  function editDistance(a, b) {
+    const d = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      let prev = d[0];
+      d[0] = i;
+      for (let j = 1; j <= b.length; j++) {
+        const tmp = d[j];
+        d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+        prev = tmp;
+      }
+    }
+    return d[b.length];
+  }
+  function wordMatches(guess, im) {
+    const g = normWord(guess);
+    if (!g) return false;
+    return [im.word, im.wordHe].filter(Boolean).map(normWord).some((w) => w === g || (w.length >= 5 && editDistance(w, g) <= 1));
+  }
+
+  function finishImposter(room, winner) {
+    const im = room.imposter;
     im.winner = winner;
     im.step = 'over';
     stopTimer(room, 'talk');
@@ -369,7 +435,6 @@ function createStore(opts = {}) {
     im.timer.endsAt = null;
     if (winner === 'crew') room.imposterScore.crew += 1;
     else room.imposterScore.imposters += 1;
-    return true;
   }
 
   function maybeCountVotes(room) {
@@ -384,9 +449,10 @@ function createStore(opts = {}) {
     const tally = Object.keys(counts).map((id) => ({ id, n: counts[id] })).sort((a, b) => b.n - a.n);
     const top = tally.length ? tally[0].n : 0;
     const leaders = tally.filter((t) => t.n === top);
+    const votes = { ...im.votes };
     im.votes = {};
     if (leaders.length !== 1) {
-      im.result = { outId: null, wasImposter: false, tie: true, tally };
+      im.result = { outId: null, wasImposter: false, tie: true, tally, votes };
       im.step = 'result';
       return;
     }
@@ -394,7 +460,7 @@ function createStore(opts = {}) {
     const wasImposter = im.imposters.includes(outId);
     im.alive = im.alive.filter((id) => id !== outId);
     im.out.push({ id: outId, wasImposter });
-    im.result = { outId, wasImposter, tie: false, tally };
+    im.result = { outId, wasImposter, tie: false, tally, votes };
     im.step = 'result';
     checkImposterEnd(room);
   }
@@ -556,6 +622,8 @@ function createStore(opts = {}) {
       lastIndex: null,
       seed: randInt(1e9),
       table: room.settings.table,
+      moves: {}, // card index -> { fx, fy, z }: where the drawer dragged it on the messy pile
+      top: 0,
     };
   }
 
@@ -677,6 +745,10 @@ function createStore(opts = {}) {
     setDecks: { host: true, fn(room, me, a) {
       room.settings.decks = clampInt(a.count, 1, 4, 1);
     } },
+    setLang: { host: true, fn(room, me, a) {
+      if (!LANGS.includes(a.lang)) throw new GameError('English or Hebrew?');
+      room.settings.lang = a.lang;
+    } },
     setTable: { host: true, fn(room, me, a) {
       if (a.table !== 'messy' && a.table !== 'ordered') throw new GameError('Messy or ordered?');
       room.settings.table = a.table;
@@ -758,7 +830,7 @@ function createStore(opts = {}) {
         stopTimer(room, 'talk');
         return;
       }
-      if (t.remainingMs <= 0) t.remainingMs = TALK_MS;
+      if (t.remainingMs <= 0) t.remainingMs = talkMs(im);
       t.running = true;
       t.endsAt = now() + t.remainingMs;
       setTimer(room, 'talk', t.remainingMs, () => {
@@ -783,6 +855,21 @@ function createStore(opts = {}) {
       if (!im.alive.includes(a.playerId)) throw new GameError('Vote for someone still in');
       im.votes[me.id] = a.playerId;
       maybeCountVotes(room);
+    } },
+    guessWord: { fn(room, me, a) {
+      const im = requireImposter(room, ['guess']);
+      if (!guessers(im).includes(me.id)) throw new GameError('Only the imposter guesses the word');
+      if (im.guesses[me.id]) throw new GameError('You already took your guess');
+      const text = cleanText(a.text, MAX_WORD);
+      if (!text) throw new GameError('Type your guess first');
+      const ok = wordMatches(text, im);
+      im.guesses[me.id] = { text, ok };
+      if (ok) im.guessedBy = me.id;
+      checkGuessDone(room);
+    } },
+    skipGuess: { host: true, fn(room) {
+      requireImposter(room, ['guess']);
+      finishImposter(room, 'crew');
     } },
     keepTalking: { host: true, fn(room) {
       requireImposter(room, ['result']);
@@ -874,6 +961,19 @@ function createStore(opts = {}) {
       } else {
         he.turn += 1;
       }
+    } },
+    // Messy pile: the bro whose turn it is drags cards around, and every phone sees it.
+    moveCard: { fn(room, me, a) {
+      const he = requireHearts(room, ['draw']);
+      if (he.table !== 'messy') throw new GameError('Cards stay in rows');
+      if (currentDrawer(he) !== me.id) throw new GameError('Wait for your turn');
+      const index = clampInt(a.index, 0, he.deck.length - 1, -1);
+      const fx = Number(a.fx);
+      const fy = Number(a.fy);
+      if (index < 0 || !Number.isFinite(fx) || !Number.isFinite(fy)) throw new GameError('Bad move');
+      const prev = he.moves[index];
+      const z = prev && prev.z === he.top + he.deck.length ? prev.z : (he.top += 1) + he.deck.length;
+      he.moves[index] = { fx: Math.min(1.05, Math.max(-0.05, fx)), fy: Math.min(1.05, Math.max(-0.05, fy)), z };
     } },
     skipDrawer: { host: true, fn(room) {
       const he = requireHearts(room, ['draw']);
@@ -1033,17 +1133,26 @@ function createStore(opts = {}) {
         seen: im.seen.slice(),
         order: im.order.filter((id) => exists.has(id)),
         turn: im.turn,
-        timer: { running: im.timer.running, endsAt: im.timer.endsAt, remainingMs: im.timer.remainingMs, totalMs: TALK_MS },
+        timer: { running: im.timer.running, endsAt: im.timer.endsAt, remainingMs: im.timer.remainingMs, totalMs: talkMs(im) },
         alive: im.alive.filter((id) => exists.has(id)),
         out: im.out.slice(),
         imOut: playing && !im.alive.includes(me.id),
         voted: Object.keys(im.votes),
+        votes: { ...im.votes },
         myVote: im.votes[me.id] || null,
         voteRound: im.voteRound,
-        result: im.result ? { ...im.result, tally: im.result.tally.map((t) => ({ ...t })) } : null,
+        result: im.result ? { ...im.result, tally: im.result.tally.map((t) => ({ ...t })), votes: { ...im.result.votes } } : null,
+        guess: im.step === 'guess' ? {
+          mine: guessers(im).includes(me.id),
+          done: !!im.guesses[me.id],
+          waiting: guessers(im).filter((id) => !im.guesses[id]).length,
+        } : null,
         impsLeft: im.alive.filter((id) => im.imposters.includes(id)).length,
         winner: im.winner,
-        reveal: im.step === 'over' ? { imposters: im.imposters.slice(), word: im.word, wordHe: im.wordHe, category: im.category, categoryHe: im.categoryHe } : null,
+        reveal: im.step === 'over' ? {
+          imposters: im.imposters.slice(), word: im.word, wordHe: im.wordHe, category: im.category, categoryHe: im.categoryHe,
+          guesses: Object.keys(im.guesses).filter((id) => exists.has(id)).map((id) => ({ id, text: im.guesses[id].text, ok: im.guesses[id].ok })),
+        } : null,
       };
     }
 
@@ -1097,6 +1206,7 @@ function createStore(opts = {}) {
         drawn: Object.keys(he.flipped).length,
         seed: he.seed,
         table: he.table,
+        moves: { ...he.moves },
         // Face-down cards carry no rank or suit, so nobody can peek at where the 3 is.
         cards: he.deck.map((c, i) => (he.flipped[i] ? { i, rank: c.rank, suit: c.suit, by: he.flipped[i] } : { i })),
       };
@@ -1138,4 +1248,4 @@ function createStore(opts = {}) {
   };
 }
 
-module.exports = { createStore, GameError, TEAMS, GAMES, MAX_PLAYERS, WORDS_PER_PLAYER, PEOPLE_PER_PLAYER, TALK_MS, COUNTDOWN_MS };
+module.exports = { createStore, GameError, TEAMS, GAMES, MAX_PLAYERS, WORDS_PER_PLAYER, PEOPLE_PER_PLAYER, TALK_PER_PLAYER_MS, COUNTDOWN_MS };

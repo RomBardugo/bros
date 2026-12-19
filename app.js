@@ -5,7 +5,7 @@
   const I18N = window.BrosI18n;
   const root = document.getElementById('app');
 
-  // ---------- language (each phone picks its own) ----------
+  // ---------- language (the host picks it for the whole room; English by default) ----------
 
   let lang = I18N.load();
   // Looks up the Hebrew for an English string; {name} slots are filled in after, as given (escape them first).
@@ -27,6 +27,13 @@
   // Pick the word in this phone's language when the server sent both.
   const loc = (en, he) => (lang === 'he' && he ? he : en);
   const teamName = (t) => T(t.name);
+  function setLang(next) {
+    if (next !== 'en' && next !== 'he') next = 'en';
+    if (next === lang) return;
+    lang = next;
+    I18N.save(lang);
+    applyLang();
+  }
   function applyLang() {
     const html = document.documentElement;
     html.lang = lang;
@@ -84,11 +91,12 @@
     flash: null,
     whoTab: 'all',
     noteQ: '',
-    voteSel: null,
+    guess: '',
     pile: null,
     help: null, // { game, step } while the how-to-play popup is open
   };
 
+  let drag = null; // the messy-pile card under my finger
   let session = loadSession();
   let state = null;
   let offset = 0;
@@ -156,6 +164,7 @@
       offset = next.serverNow - Date.now();
       const prev = state;
       state = next;
+      if (next.room.settings.lang) setLang(next.room.settings.lang);
       react(prev, next);
       render();
     });
@@ -199,7 +208,8 @@
     }
     const pi = prev && prev.imposter;
     const ni = next.imposter;
-    if (ni && (ni.step === 'result' || ni.step === 'over') && pi && pi.step === 'vote') {
+    if (ni && ni.step === 'guess' && (!pi || pi.step !== 'guess')) ui.guess = '';
+    if (ni && (ni.step === 'result' || ni.step === 'over' || ni.step === 'guess') && pi && pi.step === 'vote') {
       ui.revealUntil = Date.now() + 1700;
       setTimeout(render, 1750);
     }
@@ -322,8 +332,8 @@
     imposter: [
       { icon: 'mask', title: 'One secret word', text: 'Everyone gets the same word. The imposter only gets a hint.' },
       { icon: 'eye', title: 'Peek in secret', text: 'Hold your card to see it. Don\u2019t let anyone look.' },
-      { icon: 'chat', title: 'Give a clue', text: 'Take turns saying one thing about the word. Imposter: blend in!' },
-      { icon: 'vote', title: 'Catch the faker', text: 'Everyone votes in secret. Catch every imposter to win.' },
+      { icon: 'chat', title: 'Give a clue', text: 'Take turns saying one thing about the word. 15 seconds per bro. Imposter: blend in!' },
+      { icon: 'vote', title: 'Catch the faker', text: 'Tap a bro to vote. Everyone sees the votes. An imposter who gets away must still guess the word.' },
     ],
     charades: [
       { icon: 'hat', title: 'Fill the hat', text: 'Everyone adds a few secret words. Your team gets the other teams\u2019 words.' },
@@ -333,7 +343,7 @@
     ],
     hearts: [
       { icon: 'cards', title: 'Cards face down', text: 'One of them is the 3 of hearts.' },
-      { icon: 'flip', title: 'Flip one', text: 'Take turns. On your turn, tap a card to flip it.' },
+      { icon: 'flip', title: 'Flip one', text: 'Take turns. On your turn, move cards around and tap one to flip it. Everyone sees your moves.' },
       { icon: 'heartcard', title: 'Find it, win', text: 'Whoever flips the 3 of hearts wins the round.' },
     ],
     whoami: [
@@ -433,7 +443,7 @@
       '<span class="tag float" style="--r:' + (i % 2 ? 2 : -3) + 'deg;animation-delay:' + (i * 0.4) + 's;background:' + GAMES[g].color + ';box-shadow:none">' + icon(GAMES[g].icon, 20, 2.2) + esc(T(GAMES[g].name)) + '</span>'
     ).join('');
     return '<div class="screen">' +
-      '<div class="row between" style="align-items:flex-start"><div class="logo"><span>Bros</span></div>' + langButton() + '</div>' +
+      '<div class="row between" style="align-items:flex-start"><div class="logo"><span>Bros</span></div></div>' +
       '<p class="lead">' + T('Grab your phones.<br>It\'s game night.') + '</p>' +
       '<section class="join-card">' +
         '<label for="code" class="display h2">' + T('Join the crew') + '</label>' +
@@ -458,7 +468,7 @@
     return '<div class="screen">' +
       '<div class="row between">' +
         '<button class="icon-btn pop" data-act="home" aria-label="' + T('Back') + '">' + icon('back') + '</button>' +
-        '<div class="row" style="gap:10px"><div style="font-weight:900;font-size:15px">' + (ui.mode === 'create' ? T('Hosting a new room') : T('Joining {code}', { code: '<span class="display" dir="ltr" style="font-size:20px;letter-spacing:2px">' + esc(ui.code) + '</span>' })) + '</div>' + langButton() + '</div>' +
+        '<div class="row" style="gap:10px"><div style="font-weight:900;font-size:15px">' + (ui.mode === 'create' ? T('Hosting a new room') : T('Joining {code}', { code: '<span class="display" dir="ltr" style="font-size:20px;letter-spacing:2px">' + esc(ui.code) + '</span>' })) + '</div>' + (ui.mode === 'create' ? langButton() : '') + '</div>' +
       '</div>' +
       '<div class="nametag">' +
         '<div class="top"><b>' + T('HELLO') + '</b><span class="label">' + T('my name is') + '</span></div>' +
@@ -468,6 +478,7 @@
           '<div class="face" aria-hidden="true">' + esc(vibe.mark) + '</div>' +
         '</div>' +
       '</div>' +
+      (ui.mode === 'create' ? '<div class="small center">' + T('You pick the language for everyone in the room.') + '</div>' : '') +
       '<div class="grow"></div>' +
       '<button class="btn mint pop" data-act="submitName"' + dis(!name || ui.busy) + '>' +
         (ui.busy ? T('One sec…') : !name ? T('Write your name') : ui.mode === 'create' ? T('Create the room') : T('Stick it on & join')) +
@@ -626,7 +637,7 @@
       offlineBar() +
       '<div class="row between">' +
         '<button class="' + (ui.confirm === 'leave' ? 'mini yellow' : 'icon-btn') + ' pop" data-act="leave" aria-label="' + T('Leave room') + '">' + (ui.confirm === 'leave' ? T('Leave? Tap again') : icon('close', 20, 2.8)) + '</button>' +
-        '<div class="row" style="gap:10px">' + (host ? '<span class="badge" style="font-size:12px;padding:4px 8px">' + T('YOU\'RE THE HOST') + '</span>' : '') + langButton() + '</div>' +
+        '<div class="row" style="gap:10px">' + (host ? '<span class="badge" style="font-size:12px;padding:4px 8px">' + T('YOU\'RE THE HOST') + '</span>' + langButton() : '') + '</div>' +
       '</div>' +
       '<section class="code-card">' +
         '<div><div class="label">' + T('Room code') + '</div><div class="code" dir="ltr">' + esc(r.code) + '</div></div>' +
@@ -782,40 +793,78 @@
         : '<div class="card dashed center" style="font-weight:900">' + T('Point fingers out loud. When the host starts the vote, everyone picks who they think it is.') + '</div>');
   }
 
+  // Small avatars of the bros who voted for someone.
+  function voterDots(ids) {
+    if (!ids.length) return '';
+    return '<span class="voters">' + ids.map((id) => avatar(player(id), 'xs')).join('') + '</span>';
+  }
+
+  function votersFor(votes, id) {
+    return Object.keys(votes || {}).filter((v) => votes[v] === id);
+  }
+
   function imposterVote(im) {
     const alive = im.alive;
     const voted = im.voted;
     const canVote = alive.includes(state.me.id);
-    const sel = im.myVote || (ui.voteSel && ui.voteSel.round === im.voteRound ? ui.voteSel.id : null);
     const dots = '<div class="seen-dots">' + alive.map((id) => '<i class="' + (voted.includes(id) ? 'on' : '') + '"></i>').join('') + '<span style="margin-inline-start:6px">' + T('{a} of {b} voted', { a: voted.length, b: alive.length }) + '</span></div>';
-    let body;
-    if (!canVote) {
-      body = outNote(im) + dots + '<div class="grow"></div>' + waitingDots(T('Everyone still in is voting…'));
-    } else {
-      body = '<div class="grid2" role="radiogroup" aria-label="' + T('Vote for the imposter') + '">' + alive.map((id) => {
-        const p = player(id);
-        const me = id === state.me.id;
-        const on = sel === id;
-        return '<button class="vote-tile pop' + (on ? ' sel' : '') + '" role="radio" aria-checked="' + on + '" data-act="voteSel" data-id="' + esc(id) + '"' + dis(me || !!im.myVote) + '>' + avatar(p, 'lg') +
-          '<span><b>' + esc(nameOf(id)) + '</b><small>' + (me ? T('can\u2019t vote yourself') : on ? (im.myVote ? T('your vote') : T('picked')) : T('tap to vote')) + '</small></span></button>';
-      }).join('') + '</div>' + dots + '<div class="grow"></div>' +
-        (im.myVote
-          ? waitingDots(T('Vote locked. Waiting for the rest…'))
-          : '<button class="btn pop" style="box-shadow:5px 5px 0 var(--tomato)" data-act="castVote"' + dis(!sel) + '>' + (sel ? T('Lock vote: {name}', { name: esc(nameOf(sel)) }) : T('Pick someone first')) + '</button>');
-    }
-    return '<div class="row between"><div><h1 class="display h1">' + T('Who\u2019s the faker?') + '</h1><div class="muted" style="font-size:15px">' + T('Everyone votes in secret. Most votes is out.') + '</div></div></div>' +
+    const tiles = '<div class="grid2" role="radiogroup" aria-label="' + T('Vote for the imposter') + '">' + alive.map((id) => {
+      const p = player(id);
+      const me = id === state.me.id;
+      const on = im.myVote === id;
+      const by = votersFor(im.votes, id);
+      return '<button class="vote-tile pop' + (on ? ' sel' : '') + '" role="radio" aria-checked="' + on + '" data-act="vote" data-id="' + esc(id) + '"' + dis(me || !canVote) + '>' + avatar(p, 'lg') +
+        '<span><b>' + esc(nameOf(id)) + '</b><small>' + (me ? T('can\u2019t vote yourself') : on ? T('your vote') : canVote ? T('tap to vote') : '') + '</small>' + voterDots(by) + '</span></button>';
+    }).join('') + '</div>';
+    const body = (canVote ? '' : outNote(im)) + tiles + dots + '<div class="grow"></div>' +
+      (canVote
+        ? waitingDots(im.myVote ? T('Voted for {name}. Tap someone else to switch.', { name: esc(nameOf(im.myVote)) }) : T('Tap a bro to vote'))
+        : waitingDots(T('Everyone still in is voting…')));
+    return '<div class="row between"><div><h1 class="display h1">' + T('Who\u2019s the faker?') + '</h1><div class="muted" style="font-size:15px">' + T('Everyone sees who votes for who. Most votes is out.') + '</div></div></div>' +
       '<div>' + hidingChip(im) + '</div>' + body;
   }
 
-  function voteBars(tally) {
+  function voteBars(r) {
+    const tally = r && r.tally;
     if (!tally || !tally.length) return '';
     const total = tally.reduce((n, t) => n + t.n, 0) || 1;
-    return '<section class="card flat col rise" style="padding:10px 12px;gap:6px;animation-delay:.4s"><div style="font-weight:900;font-size:14px">' + T('How everyone voted') + '</div>' +
+    return '<section class="card flat col rise" style="padding:10px 12px;gap:8px;animation-delay:.4s"><div style="font-weight:900;font-size:14px">' + T('How everyone voted') + '</div>' +
       tally.map((t) => {
         const p = player(t.id);
-        return '<div class="row" style="gap:8px"><span style="width:84px;font-weight:900;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(nameOf(t.id)) + '</span>' +
-          '<div class="bar"><i style="width:' + Math.round(t.n / total * 100) + '%;background:' + esc(p ? p.color : '#ccc') + '"></i></div><b class="display" style="font-size:18px;width:18px;text-align:end">' + t.n + '</b></div>';
+        const by = votersFor(r.votes, t.id);
+        return '<div class="col" style="gap:3px"><div class="row" style="gap:8px"><span style="width:84px;font-weight:900;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(nameOf(t.id)) + '</span>' +
+          '<div class="bar"><i style="width:' + Math.round(t.n / total * 100) + '%;background:' + esc(p ? p.color : '#ccc') + '"></i></div><b class="display" style="font-size:18px;width:18px;text-align:end">' + t.n + '</b></div>' +
+          (by.length ? '<div class="small" style="padding-inline-start:92px">' + T('from {names}', { names: by.map((id) => esc(nameOf(id))).join(', ') }) + '</div>' : '') + '</div>';
       }).join('') + '</section>';
+  }
+
+  // The imposters got away: they get one shot at typing the word.
+  function imposterGuess(im) {
+    if (Date.now() < ui.revealUntil) return drumroll();
+    const g = im.guess || {};
+    const host = state.me.isHost;
+    const r = im.result;
+    const last = r && !r.tie ? '<div class="note-strip" style="background:var(--pink)">' + outLine(r) + '.</div>' : '';
+    let body;
+    if (g.mine && !g.done) {
+      body = '<div class="result-card" style="background:var(--tomato)"><span class="label">' + T('You got away!') + '</span><b>' + T('Now name the word') + '</b>' +
+          '<span class="pill">' + T('Hint: {cat}', { cat: esc(loc(im.category, im.categoryHe)) }) + '</span></div>' +
+        '<div class="small center">' + T('Get it right and you win. Miss it and the crew wins.') + '</div>' +
+        '<div class="row">' +
+          '<input id="guess" class="field" data-model="guess" data-enter="guessWord" value="' + esc(ui.guess) + '" maxlength="30" placeholder="' + T('The word is…') + '" autocomplete="off" spellcheck="false">' +
+          '<button class="go pop" data-act="guessWord"' + dis(!ui.guess.trim()) + '>' + T('Guess') + '</button>' +
+        '</div>';
+    } else if (g.mine) {
+      body = '<div class="result-card" style="background:#fff"><span class="label">' + T('Not it…') + '</span><b>' + T('Your partner still has a shot') + '</b></div>' +
+        '<div class="grow"></div>' + waitingDots(T('Waiting for the other imposter…'));
+    } else {
+      body = '<div class="result-card" style="background:var(--yellow)"><span class="label">' + T('The imposter got away…') + '</span><b>' + T('One last chance') + '</b>' +
+          '<span style="font-weight:900">' + T('If they can\u2019t name the word, the crew still wins.') + '</span></div>' +
+        '<div class="grow"></div>' + waitingDots(T('The imposter is typing the word…'));
+    }
+    return '<div class="col" style="gap:14px;padding-top:6px">' + last + body + '</div>' +
+      '<div class="grow"></div>' +
+      (host && !g.mine ? '<button class="mini pop" style="align-self:center" data-act="skipGuess">' + (ui.confirm === 'skipGuess' ? T('Sure? Tap again') : T('Skip the guess · crew wins')) + '</button>' : '');
   }
 
   function drumroll() {
@@ -846,7 +895,7 @@
         '<b>' + outLine(r) + '</b></div>' +
         '<div class="note-strip" style="background:' + (r.wasImposter ? 'var(--yellow)' : 'var(--pink)') + '">' + T(im.impsLeft === 1 ? '{name} is out. {imps} is still hiding. Keep talking!' : '{name} is out. {imps} are still hiding. Keep talking!', { name: who, imps: plural(im.impsLeft, 'imposter') }) + '</div>';
     }
-    return '<div class="col" style="gap:14px;padding-top:6px">' + card + '</div>' + voteBars(r.tally) +
+    return '<div class="col" style="gap:14px;padding-top:6px">' + card + '</div>' + voteBars(r) +
       '<div class="grow"></div>' +
       (host
         ? '<button class="btn pop" style="box-shadow:5px 5px 0 var(--tomato)" data-act="keepTalking">' + T('Keep talking · vote again') + '</button>'
@@ -861,11 +910,18 @@
     const crew = im.winner === 'crew';
     const r = im.result;
     const last = r && !r.tie ? '<div class="note-strip" style="background:#fff">' + outLine(r) + '.</div>' : '';
+    const guesses = im.reveal.guesses || [];
+    const named = guesses.some((x) => x.ok);
+    const sub = crew
+      ? (guesses.length ? T('They got away but missed the word!') : imps.length > 1 ? T('Every imposter caught') : T('The imposter got caught'))
+      : named ? T('Got away and named the word. Smooth.') : T('They blended in. Smooth.');
+    const guessLines = guesses.map((x) => '<div class="note-strip" style="background:' + (x.ok ? 'var(--mint)' : '#fff') + '">' +
+      T('{name} guessed “{word}”', { name: esc(nameOf(x.id)), word: esc(x.text) }) + ' ' + (x.ok ? '✓' : '✗') + '</div>').join('');
     return '<div class="col center" style="gap:14px;padding-top:6px">' +
       '<div class="result-card" style="background:' + (crew ? 'var(--mint)' : 'var(--tomato)') + '"><b style="font-size:36px">' + (crew ? T('CREW WINS!') : T('IMPOSTERS WIN!')) + '</b>' +
-        '<span style="font-weight:900">' + (crew ? (imps.length > 1 ? T('Every imposter caught') : T('The imposter got caught')) : T('They blended in. Smooth.')) + '</span>' +
+        '<span style="font-weight:900">' + sub + '</span>' +
         '<div class="row wrap center" style="gap:8px">' + imps.map((p) => '<span class="chip" style="box-shadow:none">' + avatar(p) + '<span class="name">' + esc(nameOf(p.id)) + '</span></span>').join('') + '</div></div>' +
-      last +
+      last + guessLines +
       '<div class="pill rise" style="animation-delay:.35s;display:flex;align-items:center;gap:8px;font-size:16px">' + T('The word was') + ' <span class="display" style="font-size:24px;background:var(--yellow);border:2px solid var(--ink);border-radius:10px;padding:0 8px">' + esc(loc(im.reveal.word, im.reveal.wordHe).toUpperCase()) + '</span></div>' +
     '</div>' +
     '<div class="card flat col rise" style="padding:12px"><div class="row between" style="font-weight:900;font-size:14px"><span>' + T('Tonight\u2019s score') + '</span><span>' + plural(score.crew + score.imposters, 'round') + '</span></div>' +
@@ -883,6 +939,7 @@
     else if (im.step === 'talk') body = imposterTalk(im);
     else if (im.step === 'vote') body = imposterVote(im);
     else if (im.step === 'result') body = imposterResult(im);
+    else if (im.step === 'guess') body = imposterGuess(im);
     else body = imposterOver(im);
     return '<div class="screen">' + offlineBar() + imposterHeader(im) + body + '</div>';
   }
@@ -1051,7 +1108,7 @@
     return { cols: 8, fs: 12 };
   }
 
-  // Same scatter on every phone for a deal; dragging cards around stays on your own phone.
+  // Same scatter on every phone for a deal. The bro whose turn it is can drag cards, and every phone follows.
   function rng(seed) {
     let a = seed >>> 0;
     return function () { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -1065,6 +1122,13 @@
     for (let i = 0; i < he.deckSize; i++) pos[i] = { fx: Math.min(1, Math.max(0, 0.5 + g() * 1.5)), fy: Math.min(1, Math.max(0, 0.5 + g() * 1.5)), r: Math.round((r() - 0.5) * 70), z: i + 1 };
     ui.pile = { key, pos, top: he.deckSize + 1 };
     return ui.pile;
+  }
+  // Where a card sits: the card I'm dragging follows my finger, others follow the server.
+  function cardPos(he, pile, i) {
+    if (drag && drag.i === i && drag.pos) return drag.pos;
+    const m = he.moves && he.moves[i];
+    const base = pile.pos[i];
+    return m ? { fx: m.fx, fy: m.fy, r: base.r, z: m.z } : base;
   }
 
   function cardFace(c, winner) {
@@ -1089,11 +1153,11 @@
   function pileTable(he, canDraw) {
     const pile = pileFor(he);
     return '<div class="pile" data-pile>' + he.cards.map((c) => {
-      const p = pile.pos[c.i];
+      const p = cardPos(he, pile, c.i);
       const win = c.rank && isHeart3(c);
       const style = 'left:calc((100% - 64px) * ' + p.fx.toFixed(4) + ');top:calc((100% - 90px) * ' + p.fy.toFixed(4) + ');z-index:' + (win ? 99999 : p.z) + ';transform:rotate(' + p.r + 'deg)' + (win ? ' scale(1.25)' : '');
       if (!c.rank) {
-        return '<button class="pcard pc back' + (canDraw ? '' : he.step === 'draw' ? ' locked' : '') + '" data-key="b' + c.i + '" data-pc="' + c.i + '" aria-label="' + T('Face-down card. Drag to move, tap to flip') + '" style="' + style + '"></button>';
+        return '<button class="pcard pc back' + (canDraw ? '' : he.step === 'draw' ? ' locked' : '') + (drag && drag.i === c.i ? ' drag' : '') + '" data-key="b' + c.i + '" data-pc="' + c.i + '" aria-label="' + (canDraw ? T('Face-down card. Drag to move, tap to flip') : T('Face-down card')) + '" style="' + style + '"></button>';
       }
       const red = c.suit === 'H' || c.suit === 'D';
       return '<div class="pcard pc up' + (red ? ' red' : '') + (win ? ' win' : '') + '" data-key="f' + c.i + '" data-pc="' + c.i + '" role="img" aria-label="' + esc(cardLabel(c)) + '" style="' + style + '">' + cardFace(c, false) + '</div>';
@@ -1125,7 +1189,7 @@
     } else if (mine) {
       banner = '<div class="myturn" data-key="mine' + he.drawn + '"><span class="hand">' + icon('hand', 34, 2.2) + '</span><div><b>' + T('YOUR TURN!') + '</b><span>' + (he.table === 'messy' ? T('Drag cards around, tap one to flip it') : T('Tap any card to flip it')) + '</span></div></div>';
     } else {
-      banner = '<div class="theirturn">' + (cur ? avatar(cur, 'lg') : '') + '<div><b>' + (cur ? T('{name} is flipping…', { name: esc(cur.name) }) : T('Waiting…')) + '</b><span>' + T('Cards are locked till your turn') + '</span></div></div>' +
+      banner = '<div class="theirturn">' + (cur ? avatar(cur, 'lg') : '') + '<div><b>' + (cur ? T('{name} is flipping…', { name: esc(cur.name) }) : T('Waiting…')) + '</b><span>' + (he.table === 'messy' ? T('Watch the cards move. Locked till your turn.') : T('Cards are locked till your turn')) + '</span></div></div>' +
         (upNext ? '<div class="upnext">' + T('You\u2019re up next. Get ready!') + '</div>' : '');
     }
     const order = '<div class="row wrap" style="gap:6px">' + he.order.map((id, i) => {
@@ -1356,9 +1420,11 @@
     lang(el) {
       const next = el.dataset.lang === 'he' ? 'he' : 'en';
       if (next === lang) return;
-      lang = next;
-      I18N.save(lang);
-      applyLang();
+      if (state && session) {
+        if (!state.me.isHost) return;
+        send('setLang', { lang: next });
+      }
+      setLang(next);
       render();
     },
     help(el) {
@@ -1390,6 +1456,7 @@
         if (!info.exists) toast('No room with that code. Check with the host!');
         else if (info.full) toast('That room is full (12 bros max)');
         else {
+          if (info.lang) setLang(info.lang);
           ui.mode = 'join';
           ui.screen = 'name';
           focusSoon('name');
@@ -1420,7 +1487,7 @@
       ui.busy = true;
       render();
       try {
-        const body = { name, vibe: ui.vibe };
+        const body = { name, vibe: ui.vibe, lang };
         const data = ui.mode === 'create'
           ? await api('POST', '/api/rooms', body)
           : await api('POST', '/api/rooms/' + ui.code + '/join', body);
@@ -1545,14 +1612,23 @@
     nextSpeaker() { send('nextSpeaker'); },
     talkTimer() { send('talkTimer'); },
     startVote() { send('startVote'); },
-    voteSel(el) {
-      ui.voteSel = { id: el.dataset.id, round: state.imposter.voteRound };
+    vote(el) {
+      const im = state.imposter;
+      if (!im || im.step !== 'vote' || im.myVote === el.dataset.id) return;
+      send('vote', { playerId: el.dataset.id });
+    },
+    async guessWord() {
+      const text = ui.guess.trim();
+      if (!text || ui.busy) return;
+      ui.busy = true;
+      const ok = await send('guessWord', { text });
+      ui.busy = false;
+      if (ok) ui.guess = '';
       render();
     },
-    castVote() {
-      const v = ui.voteSel;
-      if (!v || v.round !== state.imposter.voteRound) return;
-      send('vote', { playerId: v.id });
+    skipGuess() {
+      if (!confirmTap('skipGuess')) return;
+      send('skipGuess');
     },
     keepTalking() { send('keepTalking'); },
     newRound() { send('newRound'); },
@@ -1697,22 +1773,41 @@
     if (document.hidden) stopPeek();
   });
 
-  // Messy pile (3 of Hearts): drag cards around on your own phone, tap one to flip it on your turn.
-  let drag = null;
+  // Messy pile (3 of Hearts): on your turn, drag cards around (everyone sees it) and tap one to flip it.
+  let lastMoveSent = 0;
+  let moveTimer = null;
+  function sendMove(final) {
+    if (!drag) return;
+    const d = drag;
+    const go = () => {
+      moveTimer = null;
+      lastMoveSent = Date.now();
+      send('moveCard', { index: d.i, fx: Number(d.pos.fx.toFixed(4)), fy: Number(d.pos.fy.toFixed(4)) });
+    };
+    if (final) {
+      if (moveTimer) clearTimeout(moveTimer);
+      go();
+      return;
+    }
+    if (moveTimer) return;
+    const wait = Math.max(0, 120 - (Date.now() - lastMoveSent));
+    moveTimer = setTimeout(go, wait);
+  }
   root.addEventListener('pointerdown', (e) => {
     const el = e.target.closest('[data-pc]');
     if (!el || !state || !state.hearts || !ui.pile) return;
+    const he = state.hearts;
+    if (he.step !== 'draw' || he.current !== state.me.id) return; // only the bro whose turn it is moves cards
     const area = el.closest('[data-pile]');
     if (!area) return;
     const i = Number(el.dataset.pc);
-    const pos = ui.pile.pos[i];
-    if (!pos) return;
+    const start = cardPos(he, ui.pile, i);
+    if (!start) return;
     e.preventDefault();
     try { el.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
     const rect = area.getBoundingClientRect();
-    pos.z = ++ui.pile.top;
-    el.style.zIndex = pos.z;
-    drag = { el, i, id: e.pointerId, sx: e.clientX, sy: e.clientY, fx: pos.fx, fy: pos.fy, w: Math.max(1, rect.width - 64), h: Math.max(1, rect.height - 90), moved: false };
+    el.style.zIndex = 99998;
+    drag = { el, i, id: e.pointerId, sx: e.clientX, sy: e.clientY, fx: start.fx, fy: start.fy, w: Math.max(1, rect.width - 64), h: Math.max(1, rect.height - 90), moved: false, pos: null };
   });
   root.addEventListener('pointermove', (e) => {
     if (!drag || e.pointerId !== drag.id) return;
@@ -1720,16 +1815,31 @@
     const dy = e.clientY - drag.sy;
     if (!drag.moved && Math.hypot(dx, dy) < 7) return;
     drag.moved = true;
-    const pos = ui.pile.pos[drag.i];
-    pos.fx = Math.min(1.05, Math.max(-0.05, drag.fx + dx / drag.w));
-    pos.fy = Math.min(1.05, Math.max(-0.05, drag.fy + dy / drag.h));
+    const base = ui.pile.pos[drag.i];
+    drag.pos = {
+      fx: Math.min(1.05, Math.max(-0.05, drag.fx + dx / drag.w)),
+      fy: Math.min(1.05, Math.max(-0.05, drag.fy + dy / drag.h)),
+      r: base ? base.r : 0,
+      z: 99998,
+    };
+    drag.el = root.querySelector('[data-pc="' + drag.i + '"]') || drag.el;
     drag.el.classList.add('drag');
-    drag.el.style.left = 'calc((100% - 64px) * ' + pos.fx.toFixed(4) + ')';
-    drag.el.style.top = 'calc((100% - 90px) * ' + pos.fy.toFixed(4) + ')';
+    drag.el.style.left = 'calc((100% - 64px) * ' + drag.pos.fx.toFixed(4) + ')';
+    drag.el.style.top = 'calc((100% - 90px) * ' + drag.pos.fy.toFixed(4) + ')';
+    sendMove(false);
   });
   function endDrag(e) {
     if (!drag || (e && e.pointerId !== drag.id)) return;
     const d = drag;
+    if (d.moved && d.pos) {
+      sendMove(true);
+      const he = state && state.hearts;
+      if (he) {
+        he.moves = he.moves || {};
+        const top = Object.values(he.moves).reduce((z, m) => Math.max(z, m.z), he.deckSize);
+        he.moves[d.i] = { fx: d.pos.fx, fy: d.pos.fy, z: top + 1 };
+      }
+    }
     drag = null;
     d.el.classList.remove('drag');
     if (!d.moved && e && e.type === 'pointerup') {
