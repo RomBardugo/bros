@@ -92,7 +92,7 @@ function createServer() {
 
   function serveStatic(req, res, pathname) {
     let rel = decodeURIComponent(pathname);
-    if (rel === '/' || /^\/r\/[A-Za-z]{4}\/?$/.test(rel)) rel = '/index.html';
+    if (rel === '/' || /^\/r\/[0-9]{4}\/?$/.test(rel)) rel = '/index.html';
     const name = rel.replace(/^\/+/, '');
     if (!STATIC_FILES.has(name)) {
       if (path.extname(name)) {

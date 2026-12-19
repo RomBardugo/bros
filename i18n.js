@@ -26,7 +26,7 @@
     'BRO CODE': 'ברו קוד',
     'Go!': 'יאללה!',
     'Locked in. Hit Go!': 'מעולה. לחץ יאללה!',
-    'Ask the host for the 4-letter code': 'בקש מהמארח את הקוד בן 4 האותיות',
+    'Ask the host for the 4-digit code': 'בקש מהמארח את הקוד בן 4 הספרות',
     'Hosting tonight?': 'מארח הערב?',
     'One room, one code. Pick games inside.': 'חדר אחד, קוד אחד. בוחרים משחקים בפנים.',
     'Games in Bros': 'המשחקים ב-Bros',

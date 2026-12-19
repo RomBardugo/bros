@@ -1,6 +1,6 @@
 # Bros
 
-Live party games for a group. Everyone plays from their own phone: the host creates a room, friends join with a 4-letter code, and the host picks the game.
+Live party games for a group. Everyone plays from their own phone: the host creates a room, friends join with a 4-digit code, and the host picks the game.
 
 Games:
 - **Imposter**: everyone gets the same secret word except the imposter(s), who only get a category hint. Hold the card to peek, talk it out in speaking order (15 seconds per bro still in, so the clock shrinks as bros get voted out), then vote on the phones: tap a bro and everyone sees who voted for who; switch by tapping someone else. An imposter who gets away gets one shot at typing the word: right wins it, wrong hands the win to the crew. No sound, so no phone gives the imposter away.

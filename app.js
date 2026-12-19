@@ -439,23 +439,15 @@
 
   function homeScreen() {
     const ready = ui.code.length === 4;
-    const stickers = GAME_ORDER.map((g, i) =>
-      '<span class="tag float" style="--r:' + (i % 2 ? 2 : -3) + 'deg;animation-delay:' + (i * 0.4) + 's;background:' + GAMES[g].color + ';box-shadow:none">' + icon(GAMES[g].icon, 20, 2.2) + esc(T(GAMES[g].name)) + '</span>'
-    ).join('');
     return '<div class="screen">' +
-      '<div class="row between" style="align-items:flex-start"><div class="logo"><span>Bros</span></div></div>' +
-      '<p class="lead">' + T('Grab your phones.<br>It\'s game night.') + '</p>' +
+      '<div class="row between" style="align-items:flex-start"><div class="logo"><span>Bros</span></div>' + langButton() + '</div>' +
       '<section class="join-card">' +
         '<label for="code" class="display h2">' + T('Join the crew') + '</label>' +
         '<div class="row">' +
-          '<input id="code" class="field code-field" data-model="code" data-enter="goJoin" value="' + esc(ui.code) + '" maxlength="4" placeholder="' + T('BRO CODE') + '" dir="ltr" autocomplete="off" autocapitalize="characters" spellcheck="false">' +
+          '<input id="code" class="field code-field" data-model="code" data-enter="goJoin" value="' + esc(ui.code) + '" maxlength="4" placeholder="' + T('BRO CODE') + '" dir="ltr" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false">' +
           '<button class="go pop" data-act="goJoin"' + dis(!ready || ui.busy) + '>' + T('Go!') + '</button>' +
         '</div>' +
-        '<div class="small">' + (ready ? T('Locked in. Hit Go!') : T('Ask the host for the 4-letter code')) + '</div>' +
-      '</section>' +
-      '<section class="card col">' +
-        '<div><h2 class="display h2">' + T('Hosting tonight?') + '</h2><div class="muted">' + T('One room, one code. Pick games inside.') + '</div></div>' +
-        '<div class="row wrap" aria-label="' + T('Games in Bros') + '">' + stickers + '</div>' +
+        '<div class="small">' + (ready ? T('Locked in. Hit Go!') : T('Ask the host for the 4-digit code')) + '</div>' +
       '</section>' +
       '<div class="grow"></div>' +
       '<button class="btn pop" data-act="create">' + icon('plus', 24, 3) + T('Create a room') + '</button>' +
@@ -1696,7 +1688,7 @@
     if (!model) return;
     let value = el.value;
     if (model === 'code') {
-      value = value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+      value = value.replace(/[^0-9]/g, '').slice(0, 4);
       if (el.value !== value) el.value = value;
     }
     ui[model] = value;
@@ -1894,7 +1886,7 @@
     }
   } catch (e) { /* ignore */ }
 
-  const link = location.pathname.match(/^\/r\/([A-Za-z]{4})\/?$/);
+  const link = location.pathname.match(/^\/r\/([0-9]{4})\/?$/);
   if (link) {
     const code = link[1].toUpperCase();
     if (session && session.code !== code) saveSession(null);
