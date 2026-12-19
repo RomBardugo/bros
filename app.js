@@ -396,7 +396,7 @@
       '<section class="join-card">' +
         '<label for="code" class="display h2">Join the crew</label>' +
         '<div class="row">' +
-          '<input id="code" class="field code-field" data-model="code" data-enter="goJoin" value="' + esc(ui.code) + '" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false">' +
+          '<input id="code" class="field code-field" data-model="code" data-enter="goJoin" value="' + esc(ui.code) + '" maxlength="4" placeholder="BRO CODE" autocomplete="off" autocapitalize="characters" spellcheck="false">' +
           '<button class="go pop" data-act="goJoin"' + dis(!ready || ui.busy) + '>Go!</button>' +
         '</div>' +
         '<div class="small">' + (ready ? 'Locked in. Hit Go!' : 'Ask the host for the 4-letter code') + '</div>' +

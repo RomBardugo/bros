@@ -79,6 +79,7 @@ a { color: var(--ink); }
 .field:focus { outline: none; background: #fff; box-shadow: 0 0 0 4px rgba(255, 210, 63, .7); }
 .field::placeholder { color: #A3966F; }
 .code-field { font-family: var(--display); font-size: 28px; letter-spacing: 10px; text-align: center; text-transform: uppercase; }
+.code-field::placeholder { letter-spacing: 2px; font-size: 22px; }
 
 /* Avatars & chips */
 .avatar { width: 34px; height: 34px; flex: none; border-radius: 50%; border: 2px solid var(--ink); display: inline-flex; align-items: center; justify-content: center; font-family: var(--display); font-size: 18px; color: var(--ink); }
