@@ -8,7 +8,7 @@ Games:
 - **3 of Hearts**: a deck of face-down cards. Players take turns flipping one; whoever flips the 3 of hearts wins. The host picks the deck: one card per player (someone wins in a single round) or the full 52. Wins are tallied for the night.
 - **Guess Who**: everyone adds people to a pool (a name, a photo, or both). Each player is given a different person from the pool, never one they added. Every phone shows everyone else's person but hides your own. The guessing happens out loud; tap "I guessed it!" to see yours. The host can reveal everyone or deal a new round.
 
-Every phone picks its own language: English or Hebrew (the עברית / English button on the home screen, the name tag and the lobby). The choice is saved on the phone, Hebrew phones get a right-to-left layout, and a mixed group plays together fine: Imposter's secret word and the Charades extra words arrive in both languages, and each phone shows its own. Every Hebrew string lives in `i18n.js`, keyed by the English text; new text in `app.js` goes through `T('...')` and needs a Hebrew line there.
+Every phone picks its own language: English or Hebrew (the small US / Israel flags on the home screen, the name tag and the lobby). The choice is saved on the phone, Hebrew phones get a right-to-left layout, and a mixed group plays together fine: Imposter's secret word and the Charades extra words arrive in both languages, and each phone shows its own. Every Hebrew string lives in `i18n.js`, keyed by the English text; new text in `app.js` goes through `T('...')` and needs a Hebrew line there.
 
 Every game has a yellow "?" button (in the lobby and at the top of the game) that opens a short step-by-step "How to play" popup. The steps live in `RULES` in `app.js`.
 

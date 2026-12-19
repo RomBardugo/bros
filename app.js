@@ -33,8 +33,16 @@
     html.dir = lang === 'he' ? 'rtl' : 'ltr';
     document.title = T('Bros — game night on every phone');
   }
+  const FLAGS = {
+    en: '<svg viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="16" fill="#fff"/><path d="M0 0h24v1.23H0zm0 2.46h24v1.23H0zm0 2.46h24v1.23H0zm0 2.46h24v1.23H0zm0 2.46h24v1.23H0zm0 2.46h24v1.23H0zm0 2.46h24V16H0z" fill="#C8102E"/><rect width="10.5" height="8.6" fill="#0A3161"/><g fill="#fff"><circle cx="2" cy="1.8" r=".55"/><circle cx="5.2" cy="1.8" r=".55"/><circle cx="8.4" cy="1.8" r=".55"/><circle cx="3.6" cy="4.3" r=".55"/><circle cx="6.8" cy="4.3" r=".55"/><circle cx="2" cy="6.8" r=".55"/><circle cx="5.2" cy="6.8" r=".55"/><circle cx="8.4" cy="6.8" r=".55"/></g></svg>',
+    he: '<svg viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="16" fill="#fff"/><rect y="1.6" width="24" height="2.4" fill="#0038B8"/><rect y="12" width="24" height="2.4" fill="#0038B8"/><g fill="none" stroke="#0038B8" stroke-width=".9"><path d="M12 4.9l2.7 4.65H9.3z"/><path d="M12 11.1L9.3 6.45h5.4z"/></g></svg>',
+  };
+  // Two small flags; the phone's current language is the bright one.
   function langButton() {
-    return '<button class="mini lang-btn pop" data-act="lang" lang="' + (lang === 'he' ? 'en' : 'he') + '" aria-label="' + (lang === 'he' ? 'Switch to English' : 'החלפה לעברית') + '">' + (lang === 'he' ? 'English' : 'עברית') + '</button>';
+    return '<div class="lang-flags" role="group" aria-label="Language / שפה">' +
+      [['en', 'English'], ['he', 'עברית']].map(([code, label]) =>
+        '<button class="flag' + (lang === code ? ' on' : '') + '" data-act="lang" data-lang="' + code + '" aria-pressed="' + (lang === code) + '" aria-label="' + label + '" title="' + label + '">' + FLAGS[code] + '</button>'
+      ).join('') + '</div>';
   }
 
   const VIBES = [
@@ -459,12 +467,6 @@
           '<input id="name" data-model="name" data-enter="submitName" value="' + esc(ui.name) + '" maxlength="14" placeholder="' + T('tap to write') + '" autocomplete="nickname" spellcheck="false">' +
           '<div class="face" aria-hidden="true">' + esc(vibe.mark) + '</div>' +
         '</div>' +
-      '</div>' +
-      '<div class="col">' +
-        '<h2 class="display h2">' + T('Pick your vibe') + '</h2>' +
-        '<div class="grid4">' + VIBES.map((v, i) =>
-          '<button class="vibe pop' + (i === ui.vibe ? ' sel' : '') + '" data-act="vibe" data-v="' + i + '" aria-pressed="' + (i === ui.vibe) + '"><b>' + esc(v.mark) + '</b><span>' + esc(T(v.label)) + '</span></button>'
-        ).join('') + '</div>' +
       '</div>' +
       '<div class="grow"></div>' +
       '<button class="btn mint pop" data-act="submitName"' + dis(!name || ui.busy) + '>' +
@@ -1351,8 +1353,10 @@
   // ---------- actions from taps ----------
 
   const actions = {
-    lang() {
-      lang = lang === 'he' ? 'en' : 'he';
+    lang(el) {
+      const next = el.dataset.lang === 'he' ? 'he' : 'en';
+      if (next === lang) return;
+      lang = next;
       I18N.save(lang);
       applyLang();
       render();
