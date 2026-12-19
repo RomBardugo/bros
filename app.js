@@ -597,9 +597,12 @@
         '<button class="mini pop" data-act="invite">' + icon('share', 18, 2.4) + 'Invite</button>' +
       '</section>' +
       (host
-        ? '<section class="col"><div class="row between"><h2 class="display h2">Pick tonight\'s game</h2>' + helpButton(r.game) + '</div><div class="grid2">' +
+        ? '<section class="col"><div class="row between"><h2 class="display h2">Pick tonight\'s game</h2><span class="small" style="color:var(--muted)">Tap ? for the rules</span></div><div class="grid2">' +
             GAME_ORDER.map((id) =>
-              '<button class="game-pick pop' + (r.game === id ? ' sel' : '') + '" style="background:' + GAMES[id].color + '" data-act="setGame" data-game="' + id + '" aria-pressed="' + (r.game === id) + '">' + icon(GAMES[id].icon, 24, 2.2) + esc(GAMES[id].name) + '</button>'
+              '<div class="game-slot' + (r.game === id ? ' sel' : '') + '">' +
+                '<button class="game-pick pop' + (r.game === id ? ' sel' : '') + '" style="background:' + GAMES[id].color + '" data-act="setGame" data-game="' + id + '" aria-pressed="' + (r.game === id) + '">' + icon(GAMES[id].icon, 24, 2.2) + esc(GAMES[id].name) + '</button>' +
+                '<button class="help-btn mini-q pop" data-act="help" data-game="' + id + '" aria-label="How to play ' + esc(GAMES[id].name) + '">?</button>' +
+              '</div>'
             ).join('') +
           '</div></section>'
         : '<section class="card flat row between" style="padding:10px 14px"><span style="font-weight:900">Host picked</span><span class="row" style="gap:10px"><span class="tag tilt-l" style="background:' + g.color + ';box-shadow:none">' + esc(g.name) + '</span>' + helpButton(r.game) + '</span></section>') +

@@ -119,6 +119,10 @@ a { color: var(--ink); }
 .game-pick { display: flex; align-items: center; gap: 8px; border: 3px solid var(--ink); border-radius: 18px; box-shadow: 3px 3px 0 var(--ink); padding: 10px 10px; font-family: var(--display); font-size: 19px; line-height: 1.05; text-align: left; opacity: .55; transition: transform .15s, box-shadow .15s, opacity .15s; }
 .game-pick svg { flex: none; }
 .game-pick.sel { opacity: 1; transform: translate(-2px, -2px) rotate(-2deg); box-shadow: 6px 6px 0 var(--ink); }
+.game-slot { position: relative; display: flex; }
+.game-slot .game-pick { flex: 1; min-width: 0; padding-right: 30px; min-height: 58px; }
+.help-btn.mini-q { position: absolute; top: -10px; right: -8px; width: 34px; height: 34px; font-size: 20px; box-shadow: 2px 2px 0 var(--ink); z-index: 2; }
+.game-slot.sel .help-btn.mini-q { transform: translate(-2px, -4px) rotate(8deg); }
 .team-mini { border: 2px solid var(--ink); border-radius: 12px; padding: 6px 8px; }
 .team-mini b { font-family: var(--display); font-weight: 400; font-size: 16px; display: block; }
 .word-box { background: var(--blue); color: #fff; border: 3px solid var(--ink); border-radius: 22px; box-shadow: 5px 5px 0 var(--ink); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
