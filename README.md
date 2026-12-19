@@ -8,6 +8,8 @@ Games:
 - **3 of Hearts**: a deck of face-down cards. Players take turns flipping one; whoever flips the 3 of hearts wins. The host picks the deck: one card per player (someone wins in a single round) or the full 52. Wins are tallied for the night.
 - **Guess Who**: everyone adds people to a pool (a name, a photo, or both). Each player is given a different person from the pool, never one they added. Every phone shows everyone else's person but hides your own. The guessing happens out loud; tap "I guessed it!" to see yours. The host can reveal everyone or deal a new round.
 
+Every game has a yellow "?" button (in the lobby and at the top of the game) that opens a short step-by-step "How to play" popup. The steps live in `RULES` in `app.js`.
+
 ## Run it
 
 Needs Node.js 18 or newer. There are no dependencies to install.

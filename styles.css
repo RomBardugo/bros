@@ -362,6 +362,27 @@ a { color: var(--ink); }
 @keyframes winpulse { from { box-shadow: 0 0 0 4px var(--yellow), 4px 4px 0 6px var(--ink); } to { box-shadow: 0 0 0 9px var(--yellow), 4px 4px 0 11px var(--ink); } }
 @keyframes fall { from { transform: translateY(-30px) rotate(0); } to { transform: translateY(110vh) rotate(540deg); } }
 
+/* How-to-play popup */
+.help-btn { width: 42px; height: 42px; flex: none; border-radius: 50%; border: 3px solid var(--ink); background: var(--yellow); box-shadow: 3px 3px 0 var(--ink); font-family: var(--display); font-size: 24px; line-height: 1; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.help-wrap { z-index: 100001; } /* above the 3 of Hearts pile, whose cards stack up high */
+.help-card { width: 100%; max-width: 360px; background: #fff; border: 3px solid var(--ink); border-radius: 28px; box-shadow: 7px 7px 0 var(--ink); overflow: hidden; display: flex; flex-direction: column; animation: helprise .28s cubic-bezier(.3, 1.4, .6, 1); }
+.help-head { border-bottom: 3px solid var(--ink); padding: 12px 12px 12px 18px; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.help-head .display { line-height: 1; }
+.help-body { padding: 26px 22px 18px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; min-height: 320px; animation: rise .2s ease-out; }
+.help-body h2 { margin: 0; }
+.help-pic { position: relative; width: 124px; height: 124px; border-radius: 50%; border: 3px solid var(--ink); box-shadow: 5px 5px 0 var(--ink); display: flex; align-items: center; justify-content: center; transform: rotate(-4deg); margin-bottom: 4px; }
+.help-pic span { position: absolute; top: -8px; right: -10px; width: 40px; height: 40px; border-radius: 50%; border: 3px solid var(--ink); background: var(--ink); color: var(--yellow); font-family: var(--display); font-size: 22px; display: flex; align-items: center; justify-content: center; transform: rotate(8deg); }
+.help-text { margin: 0; font-weight: 800; font-size: 19px; line-height: 1.35; max-width: 290px; }
+.help-foot { padding: 0 18px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.help-arrow { width: 56px; height: 56px; flex: none; border-radius: 50%; border: 3px solid var(--ink); background: var(--ink); color: var(--yellow); box-shadow: 4px 4px 0 var(--yellow); display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.help-arrow.back { background: #fff; color: var(--ink); box-shadow: 3px 3px 0 var(--ink); }
+.help-arrow:disabled { background: var(--off); color: #7A6E50; box-shadow: none; cursor: default; }
+.help-done { height: 56px; padding: 0 20px; flex: none; border-radius: 18px; border: 3px solid var(--ink); background: var(--mint); box-shadow: 4px 4px 0 var(--ink); font-family: var(--display); font-size: 22px; }
+.help-dots { display: flex; gap: 8px; }
+.help-dots span { width: 14px; height: 14px; border-radius: 999px; border: 2px solid var(--ink); background: #fff; transition: width .2s; }
+.help-dots span.on { width: 30px; background: var(--ink); }
+@keyframes helprise { from { transform: translateY(40px) scale(.94); } to { transform: none; } }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }

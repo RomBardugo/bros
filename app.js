@@ -45,6 +45,7 @@
     noteQ: '',
     voteSel: null,
     pile: null,
+    help: null, // { game, step } while the how-to-play popup is open
   };
 
   let session = loadSession();
@@ -259,6 +260,47 @@
     sound: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 9a4 4 0 0 1 0 6"/><path d="M19 6.5a7.5 7.5 0 0 1 0 11"/>',
     muted: '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9l5 5M22 9l-5 5"/>',
     home: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/>',
+    next: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    prev: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+    chat: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/>',
+    vote: '<circle cx="12" cy="7" r="3"/><path d="M6 21c.8-4 3-6 6-6s5.2 2 6 6"/><path d="M2 4l3 3M22 4l-3 3"/>',
+    hat: '<path d="M6 15V6h12v9"/><path d="M3 15h18v3H3z"/><path d="M6 10h12"/>',
+    team: '<circle cx="8" cy="8" r="3"/><circle cx="16.5" cy="8" r="3"/><path d="M2.5 20c.6-3.5 2.6-5.5 5.5-5.5s4.9 2 5.5 5.5"/><path d="M14 15c.8-.3 1.6-.5 2.5-.5 2.9 0 4.9 2 5.5 5.5"/>',
+    score: '<path d="M3.5 8h6M6.5 5v6"/><path d="M14.5 8h6"/><path d="M8 21l3-7 3 7M9 18.5h4"/>',
+    cards: '<rect x="3" y="6" width="8" height="12" rx="1.5"/><rect x="13" y="6" width="8" height="12" rx="1.5"/><path d="M5.5 9l3 6M8.5 9l-3 6M15.5 9l3 6M18.5 9l-3 6"/>',
+    flip: '<rect x="7" y="4" width="10" height="15" rx="1.5"/><path d="M3 10a9 9 0 0 1 3-4M21 14a9 9 0 0 1-3 4"/><path d="M3 6v4h4M21 18v-4h-4"/>',
+    heartcard: '<rect x="5" y="2.5" width="14" height="19" rx="2"/><path d="M12 16.5s-3.5-2.1-3.5-4.7A2 2 0 0 1 12 10.6a2 2 0 0 1 3.5 1.2c0 2.6-3.5 4.7-3.5 4.7z"/><path d="M7.5 6.5h1.5"/>',
+    addperson: '<circle cx="10" cy="8" r="4"/><path d="M2 21c1.5-4 4.5-6 8-6 1.6 0 3 .4 4.2 1.1"/><path d="M19 14v6M16 17h6"/>',
+    hidden: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/><path d="M3 3l18 18"/>',
+    ask: '<path d="M8.5 8.5a3.5 3.5 0 1 1 5 3.2c-1 .5-1.5 1.2-1.5 2.3v.5"/><circle cx="12" cy="18.5" r=".6"/><circle cx="12" cy="12" r="10"/>',
+    done: '<circle cx="12" cy="12" r="10"/><path d="M7 12.5l3.5 3.5L17 9"/>',
+  };
+
+  // How-to-play steps for the "?" popup. Keep each step to a title and one or two short lines.
+  const RULES = {
+    imposter: [
+      { icon: 'mask', title: 'One secret word', text: 'Everyone gets the same word. The imposter only gets a hint.' },
+      { icon: 'eye', title: 'Peek in secret', text: 'Hold your card to see it. Don\u2019t let anyone look.' },
+      { icon: 'chat', title: 'Give a clue', text: 'Take turns saying one thing about the word. Imposter: blend in!' },
+      { icon: 'vote', title: 'Catch the faker', text: 'Everyone votes in secret. Catch every imposter to win.' },
+    ],
+    charades: [
+      { icon: 'hat', title: 'Fill the hat', text: 'Everyone adds a few secret words. Your team gets the other teams\u2019 words.' },
+      { icon: 'team', title: 'Make teams', text: 'The host splits you into teams. Actors take turns by themselves.' },
+      { icon: 'hand', title: 'Act it out', text: 'Only the actor sees the word. No talking! Your team shouts guesses.' },
+      { icon: 'score', title: 'Score points', text: 'Got it = +1. Skip = \u22121. The team with the most points wins.' },
+    ],
+    hearts: [
+      { icon: 'cards', title: 'Cards face down', text: 'One of them is the 3 of hearts.' },
+      { icon: 'flip', title: 'Flip one', text: 'Take turns. On your turn, tap a card to flip it.' },
+      { icon: 'heartcard', title: 'Find it, win', text: 'Whoever flips the 3 of hearts wins the round.' },
+    ],
+    whoami: [
+      { icon: 'addperson', title: 'Add people', text: 'Everyone adds people: a name, a photo, or both.' },
+      { icon: 'hidden', title: 'Who are you?', text: 'Each player gets a secret person. You see everyone\u2019s except your own.' },
+      { icon: 'ask', title: 'Ask out loud', text: 'Ask yes-or-no questions to work out who you are.' },
+      { icon: 'done', title: 'Guess it', text: 'Think you know? Tap \u201cI figured it out!\u201d to check.' },
+    ],
   };
   function icon(name, size, width) {
     return '<svg width="' + (size || 22) + '" height="' + (size || 22) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (width || 2.6) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[name] + '</svg>';
@@ -294,7 +336,9 @@
   function lobbyButton() {
     if (!state.me.isHost) return '';
     const sure = ui.confirm === 'lobby';
-    return '<button class="mini pop' + (sure ? ' yellow' : '') + '" data-act="toLobby">' + (sure ? 'Sure? Tap again' : icon('home', 18) + 'Lobby') + '</button>';
+    return sure
+      ? '<button class="mini yellow pop" data-act="toLobby">Sure? Tap again</button>'
+      : '<button class="icon-btn square pop" data-act="toLobby" aria-label="Back to lobby">' + icon('home', 20, 2.4) + '</button>';
   }
   function offlineBar() {
     return session && !online ? '<div class="offline-bar">Reconnecting…</div>' : '';
@@ -302,8 +346,41 @@
   function waitingDots(text) {
     return '<div class="col center"><div class="dots" aria-hidden="true"><span></span><span></span><span></span></div><div class="display" style="font-size:22px">' + esc(text) + '</div></div>';
   }
+  function helpButton(game) {
+    return '<button class="help-btn pop" data-act="help" data-game="' + game + '" aria-label="How to play ' + esc(GAMES[game].name) + '">?</button>';
+  }
   function gameTag(game, text) {
-    return '<span class="tag tilt-l" style="background:' + GAMES[game].color + '">' + esc(text) + '</span>';
+    return '<span class="row" style="gap:10px;min-width:0"><span class="tag tilt-l" style="background:' + GAMES[game].color + '">' + esc(text) + '</span>' + helpButton(game) + '</span>';
+  }
+  function helpPopup() {
+    const h = ui.help;
+    const steps = h && RULES[h.game];
+    if (!steps) return '';
+    const g = GAMES[h.game];
+    const i = Math.min(h.step, steps.length - 1);
+    const s = steps[i];
+    const last = i === steps.length - 1;
+    return '<div class="overlay dim help-wrap" data-act="helpBackdrop" data-key="help-' + h.game + '">' +
+      '<div class="help-card" role="dialog" aria-modal="true" aria-labelledby="help-title">' +
+        '<div class="help-head" style="background:' + g.color + '">' +
+          '<div><div class="label" style="font-size:12px">How to play</div><div class="display" style="font-size:28px">' + esc(g.name) + '</div></div>' +
+          '<button class="icon-btn square pop" style="background:#fff" data-act="helpClose" aria-label="Close">' + icon('close', 18, 3) + '</button>' +
+        '</div>' +
+        '<div class="help-body" data-key="hs' + i + '">' +
+          '<div class="help-pic" style="background:' + g.color + '">' + icon(s.icon, 64, 2) + '<span>' + (i + 1) + '</span></div>' +
+          '<div class="label" style="color:var(--muted)">Step ' + (i + 1) + ' of ' + steps.length + '</div>' +
+          '<h2 class="display" id="help-title" style="font-size:32px;line-height:1.05">' + esc(s.title) + '</h2>' +
+          '<p class="help-text">' + esc(s.text) + '</p>' +
+        '</div>' +
+        '<div class="help-foot">' +
+          '<button class="help-arrow back pop" data-act="helpStep" data-d="-1" aria-label="Previous step"' + dis(i === 0) + '>' + icon('prev', 26, 3) + '</button>' +
+          '<div class="help-dots" aria-hidden="true">' + steps.map((_, k) => '<span class="' + (k === i ? 'on' : '') + '" style="' + (k < i ? 'background:' + g.color : '') + '"></span>').join('') + '</div>' +
+          (last
+            ? '<button class="help-done pop" data-act="helpClose">Got it!</button>'
+            : '<button class="help-arrow pop" data-act="helpStep" data-d="1" aria-label="Next step">' + icon('next', 26, 3) + '</button>') +
+        '</div>' +
+      '</div>' +
+    '</div>';
   }
 
   // ---------- screens: before joining ----------
@@ -520,12 +597,12 @@
         '<button class="mini pop" data-act="invite">' + icon('share', 18, 2.4) + 'Invite</button>' +
       '</section>' +
       (host
-        ? '<section class="col"><h2 class="display h2">Pick tonight\'s game</h2><div class="grid2">' +
+        ? '<section class="col"><div class="row between"><h2 class="display h2">Pick tonight\'s game</h2>' + helpButton(r.game) + '</div><div class="grid2">' +
             GAME_ORDER.map((id) =>
               '<button class="game-pick pop' + (r.game === id ? ' sel' : '') + '" style="background:' + GAMES[id].color + '" data-act="setGame" data-game="' + id + '" aria-pressed="' + (r.game === id) + '">' + icon(GAMES[id].icon, 24, 2.2) + esc(GAMES[id].name) + '</button>'
             ).join('') +
           '</div></section>'
-        : '<section class="card flat row between" style="padding:10px 14px"><span style="font-weight:900">Host picked</span><span class="tag tilt-l" style="background:' + g.color + ';box-shadow:none">' + esc(g.name) + '</span></section>') +
+        : '<section class="card flat row between" style="padding:10px 14px"><span style="font-weight:900">Host picked</span><span class="row" style="gap:10px"><span class="tag tilt-l" style="background:' + g.color + ';box-shadow:none">' + esc(g.name) + '</span>' + helpButton(r.game) + '</span></section>') +
       '<section class="col">' +
         '<div class="row between"><h2 class="display h2">The crew</h2><span style="font-weight:900">' + r.players.length + ' / 12</span></div>' +
         '<div class="row wrap" style="gap:8px">' + crewChips() +
@@ -1160,7 +1237,7 @@
   }
 
   function render() {
-    const html = screenHtml() + (ui.toast ? '<div class="toast" role="status" data-key="t' + ui.toast.id + '">' + esc(ui.toast.text) + '</div>' : '');
+    const html = screenHtml() + (session && state ? helpPopup() : '') + (ui.toast ? '<div class="toast" role="status" data-key="t' + ui.toast.id + '">' + esc(ui.toast.text) + '</div>' : '');
     const next = document.createElement('div');
     next.innerHTML = html;
     morphChildren(root, next);
@@ -1230,6 +1307,26 @@
   // ---------- actions from taps ----------
 
   const actions = {
+    help(el) {
+      if (!RULES[el.dataset.game]) return;
+      ui.help = { game: el.dataset.game, step: 0 };
+      render();
+      const close = root.querySelector('.help-card [data-act="helpClose"]');
+      if (close) close.focus();
+    },
+    helpStep(el) {
+      if (!ui.help) return;
+      const max = RULES[ui.help.game].length - 1;
+      ui.help.step = Math.max(0, Math.min(max, ui.help.step + Number(el.dataset.d)));
+      render();
+    },
+    helpClose() {
+      ui.help = null;
+      render();
+    },
+    helpBackdrop(el, e) {
+      if (e.target === el) actions.helpClose();
+    },
     async goJoin() {
       if (ui.code.length !== 4 || ui.busy) return;
       ui.busy = true;
@@ -1457,6 +1554,7 @@
   root.addEventListener('click', (e) => {
     const el = e.target.closest('[data-act]');
     if (!el || el.disabled || !root.contains(el)) return;
+    if (el.dataset.act === 'helpBackdrop' && e.target !== el) return;
     Sound.unlock();
     const fn = actions[el.dataset.act];
     if (fn) fn(el, e);
@@ -1489,6 +1587,13 @@
     }
   });
 
+  document.addEventListener('keydown', (e) => {
+    if (!ui.help) return;
+    const max = RULES[ui.help.game].length - 1;
+    if (e.key === 'Escape') actions.helpClose();
+    else if (e.key === 'ArrowRight' && ui.help.step < max) { ui.help.step++; render(); }
+    else if (e.key === 'ArrowLeft' && ui.help.step > 0) { ui.help.step--; render(); }
+  });
   root.addEventListener('keydown', (e) => {
     const el = e.target;
     if (e.key === 'Enter' && el.dataset && el.dataset.enter) {
