@@ -96,6 +96,18 @@ a { color: var(--ink); }
 .logo span { font-family: var(--display); font-size: 46px; line-height: 1; }
 .join-card { background: var(--blue); color: #fff; border: 3px solid var(--ink); border-radius: 24px; box-shadow: 6px 6px 0 var(--ink); padding: 18px; display: flex; flex-direction: column; gap: 12px; }
 .join-card .field { color: var(--ink); }
+.home { height: 100dvh; min-height: 560px; }
+.home-card { flex: 1; position: relative; overflow: hidden; border: 3px solid var(--ink); border-radius: 26px; box-shadow: 6px 6px 0 var(--ink); padding: 22px 20px 20px; display: flex; flex-direction: column; gap: 10px; }
+.home-card > * { position: relative; }
+.home-title { font-size: 36px; line-height: 1; margin: 0; }
+.home-art { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; opacity: .35; }
+.home-art svg { width: auto; height: 100%; max-height: 170px; min-height: 40px; transform: rotate(-8deg); }
+.host-card .home-art svg { transform: rotate(8deg); }
+.home .join-card { transform: rotate(-1deg); }
+.home .code-field { height: 72px; font-size: 36px; }
+.home .go { height: 60px; width: 100%; font-family: var(--display); font-size: 26px; }
+.host-card { background: var(--pink); transform: rotate(1deg); }
+.host-card .btn { box-shadow: 5px 5px 0 var(--yellow); }
 .go { height: 56px; padding: 0 20px; border: 3px solid var(--ink); border-radius: 16px; background: var(--yellow); color: var(--ink); box-shadow: 4px 4px 0 var(--ink); font-weight: 900; font-size: 18px; }
 .go:disabled { background: var(--off); color: #7A6E50; box-shadow: none; }
 .float { animation: float 3s ease-in-out infinite; }

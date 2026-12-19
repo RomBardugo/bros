@@ -439,18 +439,21 @@
 
   function homeScreen() {
     const ready = ui.code.length === 4;
-    return '<div class="screen">' +
+    return '<div class="screen home">' +
       '<div class="row between" style="align-items:flex-start"><div class="logo"><span>Bros</span></div>' + langButton() + '</div>' +
-      '<section class="join-card">' +
-        '<label for="code" class="display h2">' + T('Join the crew') + '</label>' +
-        '<div class="row">' +
-          '<input id="code" class="field code-field" data-model="code" data-enter="goJoin" value="' + esc(ui.code) + '" maxlength="4" placeholder="' + T('BRO CODE') + '" dir="ltr" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false">' +
-          '<button class="go pop" data-act="goJoin"' + dis(!ready || ui.busy) + '>' + T('Go!') + '</button>' +
-        '</div>' +
-        '<div class="small">' + (ready ? T('Locked in. Hit Go!') : T('Ask the host for the 4-digit code')) + '</div>' +
+      '<section class="join-card home-card">' +
+        '<label for="code" class="display home-title">' + T('Join the crew') + '</label>' +
+        '<div class="small" style="font-size:15px">' + (ready ? T('Locked in. Hit Go!') : T('Ask the host for the 4-digit code')) + '</div>' +
+        '<div class="home-art" aria-hidden="true">' + icon('team', 150, 1.4) + '</div>' +
+        '<input id="code" class="field code-field" data-model="code" data-enter="goJoin" value="' + esc(ui.code) + '" maxlength="4" placeholder="' + T('BRO CODE') + '" dir="ltr" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false">' +
+        '<button class="go pop" data-act="goJoin"' + dis(!ready || ui.busy) + '>' + T('Go!') + '</button>' +
       '</section>' +
-      '<div class="grow"></div>' +
-      '<button class="btn pop" data-act="create">' + icon('plus', 24, 3) + T('Create a room') + '</button>' +
+      '<section class="host-card home-card">' +
+        '<h2 class="display home-title">' + T('Hosting tonight?') + '</h2>' +
+        '<div class="small" style="font-size:15px">' + T('One room, one code. Pick games inside.') + '</div>' +
+        '<div class="home-art" aria-hidden="true">' + icon('home', 150, 1.4) + '</div>' +
+        '<button class="btn pop" data-act="create">' + icon('plus', 24, 3) + T('Create a room') + '</button>' +
+      '</section>' +
     '</div>';
   }
 
