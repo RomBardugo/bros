@@ -857,10 +857,10 @@
         (ui.peeking ? secretFace(im) :
           '<div class="face-down"><div class="hand">' + icon('hand', 58, 1.8) + '</div><div class="display" style="background:var(--ink);border-radius:14px;padding:8px 16px;font-size:24px">' + T('Hold to peek') + '</div></div>') +
       '</div>' +
-      '<div class="seen-dots">' + im.participants.map((id) => '<i class="' + (im.seen.includes(id) ? 'on' : '') + '"></i>').join('') + '<span style="margin-inline-start:6px">' + T('{a} of {b} have looked', { a: looked, b: total }) + '</span></div>' +
+      '<div class="seen-dots">' + im.participants.map((id) => '<i class="' + (im.seen.includes(id) ? 'on' : '') + '"></i>').join('') + '<span style="margin-inline-start:6px">' + T('{a} of {b} ready', { a: looked, b: total }) + '</span></div>' +
       '<div class="card dashed center" style="font-weight:900;padding:14px">' + (seen
-        ? T('Waiting for {more} to peek. The game starts by itself.', { more: plural(total - looked, 'more bro') })
-        : T('Peek once. The game starts when everyone has looked.')) + '</div>' +
+        ? T('You\u2019re ready. Waiting for {more}. The game starts by itself.', { more: plural(total - looked, 'more bro') })
+        : T('Hold to peek. Let go when you\u2019re ready. The game starts when everyone let go.')) + '</div>' +
       (state.me.isHost ? '<button class="mini pop" style="align-self:center" data-act="startTalk">' + T('Skip waiting · start talking') + '</button>' : '');
   }
 
@@ -883,7 +883,10 @@
     const secs = Math.ceil(leftMs / 1000);
     const clock = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
     const host = state.me.isHost;
-    const peekLabel = im.role === 'imposter' ? T('IMPOSTER') : im.word ? loc(im.word, im.wordHe).toUpperCase() : '';
+    const imp = im.role === 'imposter';
+    const peekLabel = imp ? T('IMPOSTER') : im.word ? loc(im.word, im.wordHe).toUpperCase() : '';
+    const peekClue = im.category ? T(imp ? 'Hint: {cat}' : 'Category: {cat}', { cat: esc(loc(im.category, im.categoryHe)) }) : '';
+    const first = player(order[0]);
     return '<div class="row between"><h1 class="display h1">' + T('Talk it out') + '</h1>' + hidingChip(im) + '</div>' +
       outNote(im) +
       '<section class="card col center" style="gap:10px">' +
@@ -891,15 +894,17 @@
         (cur ? '<div class="speaker" data-key="spk' + im.turn + '" style="background:var(--orange)">' + avatar(cur, 'lg') + '<b>' + esc(nameOf(cur.id)) + '</b></div>' : '') +
         '<span class="muted" style="text-align:center">' + T('Say one word or clue about the secret. Keep it vague.') + '</span>' +
       '</section>' +
-      '<section class="col" style="gap:8px"><div style="font-weight:900">' + T('Speaking order') + '</div><div class="row wrap" style="gap:8px">' +
-        order.map((id, i) => '<span class="spk' + (i === idx ? ' now' : i < idx ? ' done' : '') + '">' + avatar(player(id)) + esc(nameOf(id)) + '</span>').join('') +
-        im.out.map((o) => '<span class="spk out">' + avatar(player(o.id)) + T('{name} · out', { name: esc(nameOf(o.id)) }) + '</span>').join('') +
-      '</div></section>' +
+      (first ? '<div class="starts">' + avatar(first) + '<span>' + (first.id === state.me.id ? '<b>' + T('You start') + '</b>' : T('{name} starts', { name: '<b>' + esc(nameOf(first.id)) + '</b>' })) + '</span></div>' : '') +
+      (im.out.length ? '<div class="row wrap" style="gap:8px">' + im.out.map((o) => '<span class="spk out">' + avatar(player(o.id)) + T('{name} · out', { name: esc(nameOf(o.id)) }) + '</span>').join('') + '</div>' : '') +
       '<section class="row" style="align-items:stretch">' +
         '<div class="clock-card' + (t.running ? ' tick' : '') + '"><span class="label" style="font-size:12px">' + T('Discussion') + '</span><b>' + clock + '</b></div>' +
         (host ? '<button class="icon-btn square pop" style="width:76px;height:auto;border-radius:20px;box-shadow:4px 4px 0 var(--ink)" data-act="talkTimer" aria-label="' + (t.running ? T('Pause timer') : T('Start timer')) + '">' + (t.running ? PAUSE : PLAY) + '</button>' : '') +
-        (im.playing ? '<button class="peek-btn' + (ui.peeking ? ' on' : '') + '" data-peek aria-label="' + T('Hold to see your word again') + '">' + (ui.peeking ? '<b>' + esc(peekLabel) + '</b><span>' + T('let go to hide') + '</span>' : icon('eye', 24, 2.2) + '<span>' + T('Hold to peek') + '</span>') + '</button>' : '') +
       '</section>' +
+      (im.playing ? '<button class="peek-big' + (ui.peeking ? ' on' + (imp ? ' imp' : '') : '') + '" data-peek aria-label="' + T('Hold to see your word again') + '">' +
+        (ui.peeking
+          ? '<b>' + esc(peekLabel) + '</b>' + (peekClue ? '<span class="clue">' + peekClue + '</span>' : '') + '<span class="hint">' + T('let go to hide') + '</span>'
+          : icon('eye', 40, 2.2) + '<b>' + T('Hold to peek') + '</b><span class="hint">' + T('Hold to see your word again') + '</span>') +
+      '</button>' : '') +
       '<div class="grow"></div>' +
       (host
         ? '<div class="row"><button class="btn light pop" style="flex:1;font-size:20px" data-act="nextSpeaker">' + T('Next bro') + '</button><button class="btn pop" style="flex:2;font-size:22px;box-shadow:5px 5px 0 var(--tomato)" data-act="startVote">' + T('Start the vote') + '</button></div>'
@@ -1970,11 +1975,13 @@
       ui.peeking = true;
       render();
     }
-    if (!state.imposter.seen.includes(state.me.id)) send('peek');
   }
+  // Letting go of the card means "I'm ready". Still holding = not ready yet.
   function stopPeek() {
     if (ui.peeking) {
       ui.peeking = false;
+      const im = state && state.imposter;
+      if (im && im.playing && im.step === 'cards' && !im.seen.includes(state.me.id)) send('peek');
       render();
     }
   }
