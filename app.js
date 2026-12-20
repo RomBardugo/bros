@@ -465,8 +465,10 @@
     const s = 'width:' + size + 'px;height:' + size + 'px;background:' + (c ? c.bg : '#fff');
     return '<span class="face' + (c ? '' : ' empty') + (extra ? ' ' + extra : '') + '" style="' + s + '" aria-hidden="true">' + (c ? charImg(c.id, CROP_HEAD) : '<b>?</b>') + '</span>';
   }
+  // Who has this character (not me). Before joining, the list comes from the room info.
   function takenBy(charId) {
-    return state ? state.room.players.find((p) => p.character === charId && p.id !== state.me.id) : null;
+    if (session && state) return state.room.players.find((p) => p.character === charId && p.id !== state.me.id) || null;
+    return (ui.roomTaken || []).find((t) => t.character === charId) || null;
   }
   const NAV_ICONS = {
     games: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="11" rx="5"/><path d="M8 10.500v4M6 12.500h4M16 12.500h.01"/></svg>',
@@ -485,7 +487,6 @@
   }
 
   function joinScreen() {
-    const name = ui.name.trim();
     const ready = ui.code.length === 4;
     return '<div class="screen join">' +
       '<div class="join-art">' +
@@ -494,15 +495,12 @@
         '<img src="/art/bro-wave.svg" alt="' + T('Bro waving hello') + '">' +
       '</div>' +
       '<div class="join-body">' +
-        '<h1 class="h-title">' + T('Hi! I\u2019m Bro.') + '<br>' + T('What\u2019s your name?') + '</h1>' +
-        '<label for="name" class="sr">' + T('Your name') + '</label>' +
-        '<input id="name" class="soft-field" data-model="name" data-enter="goJoin" value="' + esc(ui.name) + '" maxlength="14" placeholder="' + T('Type your name') + '" autocomplete="nickname" spellcheck="false">' +
+        '<h1 class="h-title">' + T('Hi! I\u2019m Bro.') + '<br>' + T('Ready to play?') + '</h1>' +
         '<label for="code" class="join-q">' + T('Got a room code from a friend?') + '</label>' +
         '<input id="code" class="soft-field code" data-model="code" data-enter="goJoin" value="' + esc(ui.code) + '" maxlength="4" placeholder="' + T('BRO CODE') + '" dir="ltr" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false">' +
         '<div class="grow"></div>' +
-        '<button class="cta" data-act="goJoin"' + dis(!name || !ready || ui.busy) + '>' + (ui.busy && ui.mode === 'join' ? T('One sec…') : T('Join my friends')) + '</button>' +
-        '<button class="cta ghost" data-act="create"' + dis(!name || ui.busy) + '>' + (ui.busy && ui.mode === 'create' ? T('One sec…') : T('Start a new room')) + '</button>' +
-        '<div class="join-hint">' + (!name ? T('Write your name first') : '\u00a0') + '</div>' +
+        '<button class="cta" data-act="goJoin"' + dis(!ready || ui.busy) + '>' + (ui.busy ? T('One sec…') : T('Join my friends')) + '</button>' +
+        '<button class="cta ghost" data-act="create"' + dis(ui.busy) + '>' + T('Start a new room') + '</button>' +
       '</div>' +
     '</div>';
   }
@@ -514,14 +512,17 @@
   // ---------- pick your look ----------
 
   function pickScreen() {
-    const mine = state.me.character;
+    const joined = !!(session && state);
+    const mine = joined ? state.me.character : null;
     let sel = ui.pickSel && CHAR_BY_ID[ui.pickSel] && !takenBy(ui.pickSel) ? ui.pickSel : null;
     if (!sel) sel = mine || (CHARS.find((c) => !takenBy(c.id)) || {}).id || null;
     ui.pickSel = sel;
     const c = CHAR_BY_ID[sel];
-    const firstTime = !mine;
+    const firstTime = joined && !mine;
     const sureLeave = ui.confirm === 'leave';
-    const back = firstTime
+    const back = !joined
+      ? '<button class="square-btn" data-act="pickBack" aria-label="' + T('Back') + '">' + icon('back', 22, 3) + '</button>'
+      : firstTime
       ? (sureLeave
         ? '<button class="mini-pill" data-act="leave">' + T('Leave? Tap again') + '</button>'
         : '<button class="square-btn" data-act="leave" aria-label="' + T('Leave room') + '">' + icon('back', 22, 3) + '</button>')
@@ -541,14 +542,15 @@
           ? '<div class="pick-preview" data-key="pv' + c.id + '">' +
               '<div class="pick-big">' + charImg(c.id, CROP_BIG) + '</div>' +
               '<div class="pick-text"><p class="pick-name">' + esc(T(c.name)) + '</p><p class="pick-line">' + esc(T(c.line)) + '</p>' +
-              '<span class="me-pill big">' + T('{name} (you)', { name: '<bdi>' + esc(state.me.name) + '</bdi>' }) + '</span></div>' +
+              '<label for="name" class="sr">' + T('Your name') + '</label>' +
+              '<span class="name-pill"><input id="name" data-model="name" data-enter="pickDone" value="' + esc(ui.name) + '" maxlength="14" placeholder="' + T('Your name') + '" autocomplete="nickname" spellcheck="false">' + icon('edit', 18, 2.6) + '</span></div>' +
             '</div>'
           : '<div class="pick-preview"><p class="pick-line">' + T('Everyone\u2019s taken!') + '</p></div>') +
       '</div>' +
       '<div class="pick-list" tabindex="0" role="region" aria-label="' + T('All characters, scroll for more') + '"><div class="pick-grid">' + tiles + '</div></div>' +
       '<div class="pick-foot">' +
         '<span class="scroll-tag">' + T('{n} bros, scroll', { n: CHARS.length }) + NAV_ICONS.down + '</span>' +
-        '<button class="cta" data-act="pickDone"' + dis(!sel || ui.busy || ui.pickLost) + '>' + (ui.pickLost ? T('Pick another one') : T('That\u2019s me')) + '</button>' +
+        '<button class="cta" data-act="pickDone"' + dis(!sel || ui.busy || ui.pickLost || !ui.name.trim()) + '>' + (ui.pickLost ? T('Pick another one') : !ui.name.trim() ? T('Write your name') : ui.busy ? T('One sec…') : T('That\u2019s me')) + '</button>' +
       '</div>' +
     '</div>';
   }
@@ -1418,7 +1420,7 @@
   // ---------- render ----------
 
   function screenHtml() {
-    if (!session) return ui.screen === 'join' ? joinScreen() : welcomeScreen();
+    if (!session) return ui.screen === 'pick' ? pickScreen() : ui.screen === 'join' ? joinScreen() : welcomeScreen();
     if (!state) return loadingScreen();
     if (!state.me.character || ui.picking) return pickScreen();
     const stage = state.room.stage;
@@ -1499,9 +1501,9 @@
   }
 
   // Joins or creates the room with the name typed on the join screen.
-  async function enterRoom() {
+  async function enterRoom(character) {
     const name = ui.name.trim();
-    const body = { name, vibe: ui.vibe, lang };
+    const body = { name, vibe: ui.vibe, lang, character };
     const data = ui.mode === 'create'
       ? await api('POST', '/api/rooms', body)
       : await api('POST', '/api/rooms/' + ui.code + '/join', body);
@@ -1511,9 +1513,42 @@
     ui.picking = false;
     ui.pickSel = null;
     ui.pickLost = false;
+    ui.roomTaken = [];
+    ui.screen = 'join';
     state = null;
     connect();
   }
+
+  // "Pick your look" before joining: the room's taken characters, refreshed every few seconds.
+  function openPrePick(mode, taken) {
+    ui.mode = mode;
+    ui.roomTaken = taken;
+    ui.pickSel = null;
+    ui.pickLost = false;
+    ui.screen = 'pick';
+    if (!ui.name.trim()) focusSoon('name');
+  }
+  async function refreshTaken() {
+    if (session || ui.screen !== 'pick' || ui.mode !== 'join') return;
+    try {
+      const info = await api('GET', '/api/rooms/' + ui.code);
+      if (session || ui.screen !== 'pick') return;
+      if (!info.exists) {
+        ui.screen = 'join';
+        toast('That room has closed');
+      } else {
+        ui.roomTaken = info.taken || [];
+        const grabbed = ui.pickSel && takenBy(ui.pickSel);
+        if (grabbed) {
+          ui.pickSel = null;
+          ui.pickLost = true;
+          toast(T('{name} just took that one', { name: grabbed.name }));
+        }
+      }
+      render();
+    } catch (e) { /* offline: try again next tick */ }
+  }
+  setInterval(refreshTaken, 2500);
 
   // ---------- actions from taps ----------
 
@@ -1558,10 +1593,8 @@
       render();
     },
     async goJoin() {
-      if (!ui.name.trim()) return focusSoon('name');
       if (ui.code.length !== 4) return focusSoon('code');
       if (ui.busy) return;
-      ui.mode = 'join';
       ui.busy = true;
       render();
       try {
@@ -1570,7 +1603,7 @@
         else if (info.full) toast('That room is full (12 bros max)');
         else {
           if (info.lang) setLang(info.lang);
-          await enterRoom();
+          openPrePick('join', info.taken || []);
         }
       } catch (e) {
         toast(e.message);
@@ -1578,17 +1611,14 @@
       ui.busy = false;
       render();
     },
-    async create() {
-      if (!ui.name.trim() || ui.busy) return;
-      ui.mode = 'create';
-      ui.busy = true;
+    create() {
+      if (ui.busy) return;
+      openPrePick('create', []);
       render();
-      try {
-        await enterRoom();
-      } catch (e) {
-        toast(e.message);
-      }
-      ui.busy = false;
+    },
+    pickBack() {
+      ui.screen = 'join';
+      ui.roomTaken = [];
       render();
     },
     pickSel(el) {
@@ -1598,10 +1628,25 @@
     },
     async pickDone() {
       const id = ui.pickSel;
-      if (!id || ui.busy || ui.pickLost) return;
+      const name = ui.name.trim();
+      if (!id || !name || ui.busy || ui.pickLost) return;
       ui.busy = true;
       render();
-      const ok = await send('pickCharacter', { character: id });
+      if (!session) {
+        // Not in the room yet: join (or create it) with the name and the character together.
+        try {
+          await enterRoom(id);
+        } catch (e) {
+          toast(e.message);
+          if (e.status === 409) refreshTaken();
+        }
+        ui.busy = false;
+        render();
+        return;
+      }
+      let ok = true;
+      if (name !== state.me.name) ok = await send('setName', { name });
+      if (ok && id !== state.me.character) ok = await send('pickCharacter', { character: id });
       ui.busy = false;
       if (ok) {
         ui.picking = false;
@@ -1613,12 +1658,14 @@
       ui.picking = true;
       ui.pickLost = false;
       ui.pickSel = state.me.character;
+      ui.name = state.me.name;
       ui.kickId = null;
       render();
       window.scrollTo(0, 0);
     },
     pickClose() {
       ui.picking = false;
+      ui.name = state.me.name;
       render();
     },
     toTop() {

@@ -123,12 +123,19 @@ function createStore(opts = {}) {
     for (const p of room.players) if (p.team == null) autoAssign(room, p);
   }
 
-  function addPlayer(room, rawName, vibe) {
+  function addPlayer(room, rawName, vibe, character) {
     if (room.players.length >= MAX_PLAYERS) throw new GameError('This room is full (12 bros max)', 409);
     const name = cleanText(rawName, MAX_NAME);
     if (!name) throw new GameError('Write your name first');
     if (room.players.some((p) => p.name.toLowerCase() === name.toLowerCase())) {
       throw new GameError('Someone here already has that name. Try another!', 409);
+    }
+    let picked = null;
+    if (character != null && character !== '') {
+      picked = String(character);
+      if (!CHARACTER_IDS.has(picked)) throw new GameError('Pick a character from the list');
+      const holder = room.players.find((p) => p.character === picked);
+      if (holder) throw new GameError(`${holder.name} has it. Pick another one!`, 409);
     }
     const used = new Set(room.players.map((p) => p.color));
     const color = AVATAR_COLORS.find((c) => !used.has(c)) || AVATAR_COLORS[room.players.length % AVATAR_COLORS.length];
@@ -138,7 +145,7 @@ function createStore(opts = {}) {
       name,
       vibe: clampInt(vibe, 0, 3, 0),
       color,
-      character: null, // picked on the "Pick your look" screen; one player per character
+      character: picked, // picked on the "Pick your look" screen; one player per character
       team: null,
       words: [],
       people: [],
@@ -150,7 +157,7 @@ function createStore(opts = {}) {
     return player;
   }
 
-  function createRoom(name, vibe, lang) {
+  function createRoom(name, vibe, lang, character) {
     const code = newCode();
     const room = {
       code,
@@ -172,7 +179,7 @@ function createStore(opts = {}) {
     rooms.set(code, room);
     let player;
     try {
-      player = addPlayer(room, name, vibe);
+      player = addPlayer(room, name, vibe, character);
     } catch (err) {
       rooms.delete(code);
       throw err;
@@ -181,9 +188,9 @@ function createStore(opts = {}) {
     return { room, player };
   }
 
-  function joinRoom(code, name, vibe) {
+  function joinRoom(code, name, vibe, character) {
     const room = getRoom(code);
-    const player = addPlayer(room, name, vibe);
+    const player = addPlayer(room, name, vibe, character);
     touch(room);
     onChange(room.code);
     return { room, player };
@@ -192,7 +199,9 @@ function createStore(opts = {}) {
   function roomInfo(code) {
     const room = findRoom(code);
     if (!room) return { exists: false };
-    return { exists: true, code: room.code, lang: room.settings.lang, players: room.players.length, full: room.players.length >= MAX_PLAYERS, game: room.game, stage: room.stage };
+    return { exists: true, code: room.code, lang: room.settings.lang, players: room.players.length, full: room.players.length >= MAX_PLAYERS, game: room.game, stage: room.stage,
+      // who has which character, so "Pick your look" can gray them out before joining
+      taken: room.players.filter((p) => p.character).map((p) => ({ character: p.character, name: p.name })) };
   }
 
   function resolve(token) {
@@ -800,6 +809,14 @@ function createStore(opts = {}) {
       const holder = room.players.find((p) => p.id !== me.id && p.character === id);
       if (holder) throw new GameError(`${holder.name} has it. Pick another one!`, 409);
       me.character = id;
+    } },
+    setName: { fn(room, me, a) {
+      const name = cleanText(a.name, MAX_NAME);
+      if (!name) throw new GameError('Write your name first');
+      if (room.players.some((p) => p.id !== me.id && p.name.toLowerCase() === name.toLowerCase())) {
+        throw new GameError('Someone here already has that name. Try another!', 409);
+      }
+      me.name = name;
     } },
     kick: { host: true, fn(room, me, a) {
       if (a.playerId === me.id) throw new GameError('You can\u2019t kick yourself');

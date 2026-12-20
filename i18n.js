@@ -477,6 +477,7 @@
     'Hi! I’m Bro.': 'היי! אני ברו.',
     'What’s your name?': 'איך קוראים לך?',
     'Type your name': 'כתוב את השם שלך',
+    'Ready to play?': 'מוכן לשחק?',
     'Got a room code from a friend?': 'קיבלת ברו קוד מחבר?',
     'Join my friends': 'הצטרף לחבר׳ה',
     'Start a new room': 'פתח חדר חדש',

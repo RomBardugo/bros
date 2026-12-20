@@ -158,7 +158,7 @@ function createServer() {
 
     if (req.method === 'POST' && parts.length === 2) {
       const body = await readBody(req);
-      const { room, player } = store.createRoom(body.name, body.vibe, body.lang);
+      const { room, player } = store.createRoom(body.name, body.vibe, body.lang, body.character);
       return json(res, 201, { code: room.code, token: player.token, playerId: player.id });
     }
     if (req.method === 'GET' && code && !action) {
@@ -166,7 +166,7 @@ function createServer() {
     }
     if (req.method === 'POST' && code && action === 'join') {
       const body = await readBody(req);
-      const { room, player } = store.joinRoom(code, body.name, body.vibe);
+      const { room, player } = store.joinRoom(code, body.name, body.vibe, body.character);
       return json(res, 201, { code: room.code, token: player.token, playerId: player.id });
     }
     if (req.method === 'POST' && code && action === 'actions') {
