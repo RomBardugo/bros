@@ -543,7 +543,8 @@ function createStore(opts = {}) {
     const counts = teamCounts(room);
     const unassigned = room.players.filter((p) => p.team == null || p.team >= room.settings.teamCount);
     if (unassigned.length) throw new GameError('Everyone needs a team first');
-    if (counts.some((c) => c < 2)) throw new GameError('Every team needs at least 2 bros');
+    // 4+ bros: at least 2 per team. Smaller groups can play with 1 per team (everyone guesses).
+    if (counts.some((c) => c < (room.players.length >= 4 ? 2 : 1))) throw new GameError(room.players.length >= 4 ? 'Every team needs at least 2 bros' : 'Every team needs a bro');
     const words = charadesWords(room);
     if (!words.length) throw new GameError('Drop some words in the hat first');
     room.stage = 'charades';

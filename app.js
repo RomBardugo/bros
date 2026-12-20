@@ -201,7 +201,7 @@
     ui.teamsOpen = false;
     ui.picking = false;
     ui.pickSel = null;
-    ui.code = code || '';
+    ui.code = '';
     history.replaceState(null, '', '/');
     if (message) toast(message);
     render();
@@ -581,8 +581,8 @@
     }
     const unassigned = r.players.filter((p) => p.team == null || p.team >= r.teams.length).length;
     if (unassigned) return { ok: false, hint: T('{bros} still need a team', { bros: plural(unassigned, 'bro') }) };
-    const small = r.teams.find((t) => t.members.length < 2);
-    if (small) return { ok: false, hint: T('{team} needs at least 2 bros', { team: teamName(small) }) };
+    const small = r.teams.find((t) => t.members.length < (n >= 4 ? 2 : 1));
+    if (small) return { ok: false, hint: T(n >= 4 ? '{team} needs at least 2 bros' : '{team} needs a bro', { team: teamName(small) }) };
     const fill = Math.max(0, n * r.wordsPerPlayer - r.hatCount);
     return { ok: true, hint: T('{bros} · {n} teams · {words}', { bros: plural(n, 'bro'), n: r.teams.length, words: plural(r.hatCount, 'word') }) + (fill ? T(' + extras') : '') };
   }
@@ -721,7 +721,7 @@
       return '<div class="gc-slot' + (on ? ' on' : '') + '">' +
         (host
           ? '<button class="gc" data-act="setGame" data-game="' + id + '" aria-pressed="' + on + '">' + body + '</button>'
-          : '<div class="gc">' + body + '</div>') +
+          : '<button class="gc" data-act="help" data-game="' + id + '" aria-label="' + T('How to play {game}', { game: esc(T(GAMES[id].name)) }) + '">' + body + '</button>') +
         '<button class="help-btn mini-q pop" data-act="help" data-game="' + id + '" aria-label="' + T('How to play {game}', { game: esc(T(GAMES[id].name)) }) + '">?</button>' +
       '</div>';
     }).join('') + '</div>';
@@ -737,7 +737,7 @@
     return '<div class="screen room">' +
       offlineBar() +
       '<div class="room-head">' +
-        face(me, 54, 'mine') +
+        '<button class="me-face" data-act="pickOpen" aria-label="' + T('Change my character') + '">' + face(me, 54, 'mine') + '<span class="me-edit">' + icon('edit', 12, 3) + '</span></button>' +
         '<div class="grow"><p class="hey">' + T('Hey {name},', { name: '<bdi>' + esc(state.me.name) + '</bdi>' }) + '</p><h1 class="h-title">' + (host ? T('what are we playing?') : T('the host picks the game')) + '</h1></div>' +
       '</div>' +
       '<section class="room-card">' +
@@ -756,10 +756,6 @@
         (host
           ? '<div class="start-row"><div class="start-hint">' + esc(check.hint) + '</div><button class="cta" data-act="start"' + dis(!check.ok) + '>' + T('Start {game}', { game: esc(T(g.name)) }) + '</button></div>'
           : '<div class="start-row">' + waitingDots(T('Waiting for the host to start')) + '</div>') +
-        '<nav class="tabbar">' +
-          '<button class="tab on" data-act="toTop" aria-label="' + T('Games') + '">' + NAV_ICONS.games + T('Games') + '</button>' +
-          '<button class="tab" data-act="pickOpen" aria-label="' + T('Change my character') + '">' + NAV_ICONS.me + '</button>' +
-        '</nav>' +
       '</div>' +
     '</div>';
   }
@@ -1156,7 +1152,7 @@
         '</div>' +
         '<div class="center small" style="color:var(--muted)">' + T('You tap. Anyone can fix a wrong call after the turn.') + '</div>';
     } else {
-      const guessing = mine && mine.team === ch.teamTurn;
+      const guessing = mine && (mine.team === ch.teamTurn || state.room.players.length < 4); // small groups: everyone guesses
       body = '<div class="guess-card" style="' + (guessing ? '' : 'background:#fff;color:var(--ink)') + '"><span class="display" style="font-size:110px;line-height:1">?</span>' +
         '<span class="display" style="font-size:30px;line-height:1.05">' + (guessing ? T('Watch {name}.<br>Shout your guesses!', { name: esc(actorName) }) : T('{team} are up.<br>Keep it down!', { team: esc(teamName(teamOf(ch.teamTurn))) })) + '</span>' +
         '<span style="font-weight:800">' + (guessing ? T('Word {n} of this turn', { n: live.wordNumber }) : T('Only {name} sees the word', { name: esc(actorName) })) + '</span></div>';
@@ -1331,6 +1327,7 @@
       banner = '<div class="theirturn">' + (cur ? avatar(cur, 'lg') : '') + '<div><b>' + (cur ? T('{name} is flipping…', { name: esc(cur.name) }) : T('Waiting…')) + '</b><span>' + (he.table === 'messy' ? T('Watch the cards move. Locked till your turn.') : T('Cards are locked till your turn')) + '</span></div></div>' +
         (upNext ? '<div class="upnext">' + T('You\u2019re up next. Get ready!') + '</div>' : '');
     }
+    banner = '<div class="turn-slot">' + banner + '</div>';
     const order = '<div class="row wrap" style="gap:6px">' + he.order.map((id, i) => {
       const p = player(id);
       return '<span class="spk' + (!done && i === idx ? ' now' : '') + '">' + avatar(p) + esc(nameOf(id)) + '</span>';
@@ -1349,7 +1346,7 @@
           : '<div class="display center" style="font-size:20px">' + T('Host is dealing again…') + '</div>');
     } else {
       footer = '<div class="center small">' + T('{a} of {b} cards flipped', { a: he.drawn, b: he.deckSize }) + '</div>' +
-        (host && !mine && cur ? '<button class="mini pop" style="align-self:center" data-act="skipDrawer">' + T('Skip {name}\u2019s turn', { name: esc(cur.name) }) + '</button>' : '');
+        (host ? '<button class="mini pop" style="align-self:center' + (!mine && cur ? '' : ';visibility:hidden') + '" data-act="skipDrawer"' + dis(mine || !cur) + '>' + T('Skip {name}\u2019s turn', { name: esc(cur ? cur.name : '') }) + '</button>' : '');
     }
     return gameScreen(mine ? 'turn-on' : '', header,
       banner + order +
@@ -1380,7 +1377,8 @@
   function whoFinal(wa) {
     const host = state.me.isHost;
     const list = wa.final || [];
-    const placed = list.filter((f) => f.place);
+    const small = list.length <= 2; // 2 bros: no podium, just who was who
+    const placed = small ? [] : list.filter((f) => f.place);
     const podium = [placed[1], placed[0], placed[2]];
     const heights = [96, 130, 70];
     const bgs = ['#E8E2D4', 'var(--yellow)', 'var(--pink)'];
@@ -1393,11 +1391,12 @@
         avatar(p, 'lg') + '<b>' + esc(nameOf(f.playerId)) + '</b><span>' + T('was {who}', { who: esc(f.person && f.person.name ? f.person.name : T('a photo')) }) + '</span>' +
         '<div class="block" style="height:' + heights[i] + 'px;background:' + bgs[i] + '">' + nums[i] + '</div></div>';
     }).join('') + '</div>';
-    const rest = list.slice(3).map((f) => {
+    const onPodium = placed.slice(0, 3);
+    const rest = list.filter((f) => !onPodium.includes(f)).map((f) => {
       const p = player(f.playerId);
-      return '<div class="final-row rise"><span class="display" style="font-size:22px;width:30px">' + (f.place || '–') + '</span>' + avatar(p) + '<b style="flex:1">' + esc(nameOf(f.playerId)) + '</b><span class="muted">' + T(f.place ? 'was {who}' : 'didn\u2019t get {who}', { who: esc(f.person && f.person.name ? f.person.name : T('a photo')) }) + '</span></div>';
+      return '<div class="final-row rise">' + (small ? '' : '<span class="display" style="font-size:22px;width:30px">' + (f.place || '–') + '</span>') + avatar(p) + '<b style="flex:1">' + esc(nameOf(f.playerId)) + '</b><span class="muted">' + T(f.place ? 'was {who}' : 'didn\u2019t get {who}', { who: esc(f.person && f.person.name ? f.person.name : T('a photo')) }) + '</span></div>';
     }).join('');
-    return '<h1 class="display h1" style="text-align:center">' + T('Final order') + '</h1>' + pod + rest +
+    return '<h1 class="display h1" style="text-align:center">' + (small ? T('Who was who') : T('Final order')) + '</h1>' + (onPodium.length ? pod : '') + rest +
       '<div class="grow"></div>' +
       (host
         ? '<div class="row"><button class="btn light pop" style="flex:1;font-size:18px" data-act="toLobbyNow">' + T('Lobby') + '</button><button class="btn pop" style="flex:2;font-size:21px;box-shadow:5px 5px 0 var(--grape)" data-act="whoAgain">' + T('New round') + '</button></div>'

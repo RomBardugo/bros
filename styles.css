@@ -740,3 +740,13 @@ button.gc:active { transform: scale(.97); }
 .game .win-banner, .game .win-banner b, .game .win-banner span { transform: none !important; }
 .game .win-banner { background: var(--orange); }
 .game .win-banner { animation: popin .3s ease; }
+
+/* Rom's fixes 2026-12-20 (2) */
+.me-face { position: relative; flex: none; border: 0; background: none; padding: 0; border-radius: 50%; }
+.me-edit { position: absolute; bottom: -2px; inset-inline-end: -2px; width: 22px; height: 22px; border-radius: 50%; background: var(--coral); border: 2px solid var(--ink); display: flex; align-items: center; justify-content: center; }
+.screen.room { padding-bottom: 120px; }
+.start-row { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+.game-cards.guest .gc-slot:not(.on) { opacity: 1; }
+.game .pcard.win { background: var(--heart) !important; border-color: var(--ink); box-shadow: 0 0 0 4px #FFD24A !important; }
+.game .pcard.win .rank, .game .pcard.win .suit, .game .pcard.win .by, .game .pcard.win * { color: #fff !important; }
+.turn-slot { min-height: 128px; display: flex; flex-direction: column; justify-content: center; gap: 8px; }
