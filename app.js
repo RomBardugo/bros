@@ -373,9 +373,12 @@
   function player(id) {
     return state && state.room.players.find((p) => p.id === id);
   }
+  // A player's character face (games). Callers always show the name next to it.
+  const AVATAR_PX = { xs: 24, lg: 56, xl: 88 };
   function avatar(p, cls) {
-    if (!p) return '<span class="avatar ' + (cls || '') + '" style="background:#fff">?</span>';
-    return '<span class="avatar ' + (cls || '') + '" style="background:' + esc(p.color) + '">' + esc(p.name.charAt(0).toUpperCase()) + '</span>';
+    const size = AVATAR_PX[cls] || 36;
+    if (!p) return '<span class="cface empty" style="width:' + size + 'px;height:' + size + 'px" aria-hidden="true"><b>?</b></span>';
+    return face(p, size, state && p.id === state.me.id ? 'mine' : '');
   }
   function nameOf(id) {
     const p = player(id);
@@ -463,7 +466,7 @@
   function face(p, size, extra) {
     const c = p && CHAR_BY_ID[p.character];
     const s = 'width:' + size + 'px;height:' + size + 'px;background:' + (c ? c.bg : '#fff');
-    return '<span class="face' + (c ? '' : ' empty') + (extra ? ' ' + extra : '') + '" style="' + s + '" aria-hidden="true">' + (c ? charImg(c.id, CROP_HEAD) : '<b>?</b>') + '</span>';
+    return '<span class="cface' + (c ? '' : ' empty') + (extra ? ' ' + extra : '') + '" style="' + s + '" aria-hidden="true">' + (c ? charImg(c.id, CROP_HEAD) : '<b>?</b>') + '</span>';
   }
   // Who has this character (not me). Before joining, the list comes from the room info.
   function takenBy(charId) {
@@ -801,8 +804,30 @@
 
   // ---------- Imposter (no sounds on purpose) ----------
 
-  function imposterHeader(im) {
-    return '<div class="row between">' + gameTag('imposter', T('Imposter · Round {n}', { n: im.round })) + lobbyButton() + '</div>';
+  // The colored top of every game screen: back (host), title, round, ?, and the bros
+  // this moment is about, each with their name. ids[0] is the main one (in the middle).
+  function gameBand(game, title, ids, extra) {
+    const host = state.me.isHost;
+    const back = !host ? '' : ui.confirm === 'lobby'
+      ? '<button class="mini-pill" data-act="toLobby">' + T('Sure? Tap again') + '</button>'
+      : '<button class="square-btn" data-act="toLobby" aria-label="' + T('Back to lobby') + '">' + icon('back', 22, 3) + '</button>';
+    const people = (ids || []).map(player).filter((p) => p && p.character).slice(0, 3);
+    const order = people.length === 3 ? [people[1], people[0], people[2]] : people;
+    const fig = (p) => {
+      const me = p.id === state.me.id;
+      return '<div class="fig' + (p === people[0] ? ' main' : '') + '" data-key="fig' + esc(p.id) + '"><div class="fig-img">' + charImg(p.character, CROP_BIG) + '</div>' +
+        '<span class="fig-name' + (me ? ' me' : '') + '">' + (me ? T('{name} (you)', { name: '<bdi>' + esc(p.name) + '</bdi>' }) : '<bdi>' + esc(p.name) + '</bdi>') + '</span></div>';
+    };
+    return '<header class="band' + (people.length ? ' tall' : '') + '" style="background:' + GAMES[game].color + '">' +
+      '<div class="band-head">' + back + '<h1 class="h-title">' + title + '</h1><span class="grow"></span>' + (extra || '') + helpButton(game) + '</div>' +
+      (people.length ? '<div class="band-art n' + people.length + '">' + order.map(fig).join('') + '</div>' : '') +
+    '</header>';
+  }
+  function roundPill(n) {
+    return '<span class="round-pill">' + T('Round {n}', { n: n }) + '</span>';
+  }
+  function gameScreen(cls, band, body, before) {
+    return '<div class="screen game' + (cls ? ' ' + cls : '') + '">' + offlineBar() + (before || '') + band + '<div class="game-body">' + body + '</div></div>';
   }
 
   function secretFace(im) {
@@ -867,7 +892,7 @@
       outNote(im) +
       '<section class="card col center" style="gap:10px">' +
         '<span class="label">' + (cur && cur.id === state.me.id ? T('Your turn') : lap > 1 ? T('Round {n} · now talking', { n: lap }) : T('Now talking')) + '</span>' +
-        (cur ? '<div class="speaker" data-key="spk' + im.turn + '" style="background:' + esc(cur.color) + '"><span class="avatar lg" style="background:#fff">' + esc(cur.name.charAt(0).toUpperCase()) + '</span><b>' + esc(nameOf(cur.id)) + '</b></div>' : '') +
+        (cur ? '<div class="speaker" data-key="spk' + im.turn + '" style="background:var(--orange)">' + avatar(cur, 'lg') + '<b>' + esc(nameOf(cur.id)) + '</b></div>' : '') +
         '<span class="muted" style="text-align:center">' + T('Say one word or clue about the secret. Keep it vague.') + '</span>' +
       '</section>' +
       '<section class="col" style="gap:8px"><div style="font-weight:900">' + T('Speaking order') + '</div><div class="row wrap" style="gap:8px">' +
@@ -888,7 +913,7 @@
   // Small avatars of the bros who voted for someone.
   function voterDots(ids) {
     if (!ids.length) return '';
-    return '<span class="voters">' + ids.map((id) => avatar(player(id), 'xs')).join('') + '</span>';
+    return '<span class="voters">' + ids.map((id) => '<span class="voter">' + avatar(player(id), 'xs') + '<i>' + esc(nameOf(id)) + '</i></span>').join('') + '</span>';
   }
 
   function votersFor(votes, id) {
@@ -1033,7 +1058,12 @@
     else if (im.step === 'result') body = imposterResult(im);
     else if (im.step === 'guess') body = imposterGuess(im);
     else body = imposterOver(im);
-    return '<div class="screen">' + offlineBar() + imposterHeader(im) + body + '</div>';
+    let who = [];
+    if (im.step === 'cards' && im.playing) who = [state.me.id];
+    else if (im.step === 'talk' && im.order.length) who = [im.order[im.turn % im.order.length]];
+    else if (im.step === 'result' && im.result && !im.result.tie && Date.now() >= ui.revealUntil) who = [im.result.outId];
+    else if (im.step === 'over' && Date.now() >= ui.revealUntil) who = im.reveal.imposters.slice();
+    return gameScreen('', gameBand('imposter', T('Imposter'), who, roundPill(im.round)), body);
   }
 
   // ---------- Charades ----------
@@ -1046,10 +1076,19 @@
   }
 
   function charadesHeader(ch) {
-    return '<div class="row between">' +
-      gameTag('charades', ch.step === 'over' ? T('Charades · Final') : T('Charades · Turn {n}', { n: ch.turnsPlayed + (ch.step === 'summary' ? 0 : 1) })) +
-      '<div class="row" style="gap:8px">' + lobbyButton() + muteButton() + '</div>' +
-    '</div>';
+    let who = [];
+    if ((ch.step === 'pick' || ch.step === 'countdown' || ch.step === 'act') && ch.actorId) who = [ch.actorId];
+    else if (ch.step === 'summary' && ch.lastTurn) who = [ch.lastTurn.actorId];
+    else if (ch.step === 'over') {
+      const top = Math.max.apply(null, ch.scores);
+      const wi = ch.scores.indexOf(top);
+      if (ch.scores.filter((x) => x === top).length === 1) who = teamOf(wi).members.slice(0, 3);
+    }
+    const title = ch.step === 'act' && ch.actorId
+      ? (ch.actorId === state.me.id ? T('Your turn') : T('{name}\u2019s turn', { name: '<bdi>' + esc(nameOf(ch.actorId)) + '</bdi>' }))
+      : T('Charades');
+    const pill = ch.step === 'over' ? '<span class="round-pill">' + T('Final') + '</span>' : '<span class="round-pill">' + T('Turn {n}', { n: ch.turnsPlayed + (ch.step === 'summary' ? 0 : 1) }) + '</span>';
+    return gameBand('charades', title, who, pill + muteButton());
   }
 
   function charadesPick(ch) {
@@ -1067,7 +1106,7 @@
         '<button class="btn pop" style="box-shadow:5px 5px 0 var(--mint)" data-act="startTurn"' + dis(ch.step !== 'pick') + '>' + T('Start the clock') + '</button>';
     } else {
       body = '<div class="grow"></div><div class="col center" style="gap:18px">' +
-        '<div style="width:150px;height:150px;border-radius:50%;background:' + team.color + ';color:' + team.ink + ';border:3px solid var(--ink);box-shadow:6px 6px 0 var(--ink);display:flex;align-items:center;justify-content:center">' + (actor ? '<span class="display" style="font-size:72px">' + esc(actor.name.charAt(0).toUpperCase()) + '</span>' : icon('hand', 80, 1.8)) + '</div>' +
+        (actor ? '' : '<div class="wait-circle">' + icon('hand', 80, 1.8) + '</div>') +
         '<div class="display" style="font-size:28px;text-align:center">' + (actor ? T('{name} is acting next', { name: esc(actor.name) }) : T('Finding an actor…')) + '</div>' +
         (myTeam ? '<div class="card flat" style="padding:10px 14px;font-weight:900">' + T('You\'re on {team}', { team: '<span style="color:' + (myTeam.ink === '#FFFFFF' ? myTeam.color : '#A3301A') + '">' + esc(teamName(myTeam)) + '</span>' }) + '. ' + (mine.team === ch.teamTurn ? T('Get ready to guess!') : T('No helping the other team!')) + '</div>' : '') +
         '</div><div class="grow"></div>' +
@@ -1187,7 +1226,7 @@
     else if (ch.step === 'summary') body = charadesSummary(ch);
     else body = charadesOver(ch);
     const showStrip = ch.step !== 'over' && ch.step !== 'act';
-    return '<div class="screen">' + offlineBar() + charadesHeader(ch) + (showStrip ? scoreStrip(ch) : '') + body + '</div>';
+    return gameScreen('', charadesHeader(ch), (showStrip ? scoreStrip(ch) : '') + body);
   }
 
   // ---------- 3 of Hearts ----------
@@ -1273,7 +1312,15 @@
     const idx = he.order.indexOf(he.current);
     const nextId = he.order.length > 1 ? he.order[(idx + 1) % he.order.length] : null;
     const upNext = !done && !mine && nextId === state.me.id;
-    const header = '<div class="row between">' + gameTag('hearts', T('3 of Hearts · Round {n}', { n: he.round })) + '<div class="row" style="gap:8px">' + lobbyButton() + muteButton() + '</div></div>';
+    let who = [];
+    if (done) who = [he.winnerId];
+    else if (cur) {
+      const n = he.order.length;
+      who = [cur.id];
+      if (n > 1) who.push(he.order[(idx - 1 + n) % n]);
+      if (n > 2) who.push(he.order[(idx + 1) % n]);
+    }
+    const header = gameBand('hearts', T('3 of Hearts'), who, roundPill(he.round) + muteButton());
     let banner;
     if (done) {
       const me = he.winnerId === state.me.id;
@@ -1304,11 +1351,11 @@
       footer = '<div class="center small">' + T('{a} of {b} cards flipped', { a: he.drawn, b: he.deckSize }) + '</div>' +
         (host && !mine && cur ? '<button class="mini pop" style="align-self:center" data-act="skipDrawer">' + T('Skip {name}\u2019s turn', { name: esc(cur.name) }) + '</button>' : '');
     }
-    return '<div class="screen' + (mine ? ' turn-on' : '') + '">' + offlineBar() + (mine ? '<div class="turn-frame" aria-hidden="true"></div>' : '') + (done ? confetti() : '') + header +
+    return gameScreen(mine ? 'turn-on' : '', header,
       banner + order +
       (!he.playing ? '<div class="card dashed center" style="font-weight:900">' + T('You joined mid-round. You\u2019re in from the next deal.') + '</div>' : '') +
-      table + footer +
-    '</div>';
+      table + footer,
+      (mine ? '<div class="turn-frame" aria-hidden="true"></div>' : '') + (done ? confetti() : ''));
   }
 
   // ---------- Guess Who ----------
@@ -1360,8 +1407,8 @@
   function whoamiScreen() {
     const wa = state.whoami;
     const host = state.me.isHost;
-    const header = '<div class="row between">' + gameTag('whoami', T('Guess Who · Round {n}', { n: wa.round })) + '<div class="row" style="gap:8px">' + lobbyButton() + muteButton() + '</div></div>';
-    if (wa.done) return '<div class="screen">' + offlineBar() + confetti() + header + whoFinal(wa) + '</div>';
+    const header = gameBand('whoami', T('Guess Who'), [], roundPill(wa.round) + muteButton());
+    if (wa.done) return gameScreen('', header, whoFinal(wa), confetti());
     const solvedMe = wa.solved.includes(state.me.id);
     let meCard = '';
     if (!wa.playing) {
@@ -1414,14 +1461,13 @@
           : '');
     }
     const sureAll = ui.confirm === 'revealAll';
-    return '<div class="screen">' + offlineBar() + header +
-      '<div class="center small" style="margin-top:-6px">' + T('{a} of {b} figured out', { a: wa.solved.length, b: wa.total }) + '</div>' +
+    return gameScreen('', header,
+      '<div class="center small">' + T('{a} of {b} figured out', { a: wa.solved.length, b: wa.total }) + '</div>' +
       meCard + tabs + body +
       '<div class="grow"></div>' +
       (host
         ? '<button class="btn light pop" style="font-size:18px' + (sureAll ? ';background:var(--yellow)' : '') + '" data-act="revealAll">' + (sureAll ? T('Sure? Ends the round for everyone') : T('End round · show the order')) + '</button>'
-        : '<div class="center muted">' + T('Guessing happens out loud. When everyone\u2019s figured out, you\u2019ll see who won.') + '</div>') +
-    '</div>';
+        : '<div class="center muted">' + T('Guessing happens out loud. When everyone\u2019s figured out, you\u2019ll see who won.') + '</div>'));
   }
 
   // ---------- render ----------

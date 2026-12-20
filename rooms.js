@@ -27,10 +27,10 @@ const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K']
 
 const AVATAR_COLORS = ['#FFD23F', '#3FD08A', '#6F93FF', '#FF8FC7', '#B78BFF', '#FF5A36', '#5ED6E8', '#FFA94D', '#C3E66E', '#F27BBD', '#9BB0FF', '#FFE08A'];
 const TEAMS = [
-  { name: 'Red Bros', color: '#FF5A36', ink: '#1A1A1A' },
-  { name: 'Blue Bros', color: '#2F5BEA', ink: '#FFFFFF' },
-  { name: 'Green Bros', color: '#3FD08A', ink: '#1A1A1A' },
-  { name: 'Yellow Bros', color: '#FFD23F', ink: '#1A1A1A' },
+  { name: 'Red Bros', color: '#F2614C', ink: '#2E211E' },
+  { name: 'Blue Bros', color: '#4A97E8', ink: '#2E211E' },
+  { name: 'Green Bros', color: '#5CCBA6', ink: '#2E211E' },
+  { name: 'Yellow Bros', color: '#F4AC36', ink: '#2E211E' },
 ];
 
 class GameError extends Error {
