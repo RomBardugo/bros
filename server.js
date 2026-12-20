@@ -117,7 +117,7 @@ function createServer() {
       const ext = path.extname(file);
       res.writeHead(200, {
         'Content-Type': TYPES[ext] || 'application/octet-stream',
-        'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300',
+        'Cache-Control': ext === '.svg' ? 'public, max-age=300' : 'no-cache', // phones pick up new code right after a deploy
         'X-Content-Type-Options': 'nosniff',
       });
       res.end(req.method === 'HEAD' ? undefined : data);
