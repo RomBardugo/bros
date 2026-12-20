@@ -498,7 +498,7 @@
     'Room': 'חדר',
     'Games': 'משחקים',
     'Change my character': 'החלפת דמות',
-    'Who is faking it?': 'מי מזייף?',
+    'One of you is faking': 'אחד מכם מזייף',
     'Act, no talking': 'מציגים בלי מילים',
     'Draw it and win': 'שולפים ומנצחים',
     'Who did you get?': 'את מי קיבלת?',
