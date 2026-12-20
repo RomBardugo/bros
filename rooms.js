@@ -758,9 +758,9 @@ function createStore(opts = {}) {
     setDecks: { host: true, fn(room, me, a) {
       room.settings.decks = clampInt(a.count, 1, 4, 1);
     } },
-    setLang: { host: true, fn(room, me, a) {
-      if (!LANGS.includes(a.lang)) throw new GameError('English or Hebrew?');
-      room.settings.lang = a.lang;
+    // The room's language is picked when it's created and stays locked after (Rom, 2026-12-20).
+    setLang: { host: true, fn() {
+      throw new GameError('The language is set when the room is made');
     } },
     setTable: { host: true, fn(room, me, a) {
       if (a.table !== 'messy' && a.table !== 'ordered') throw new GameError('Messy or ordered?');

@@ -742,7 +742,7 @@
       '</div>' +
       '<section class="room-card">' +
         '<div class="row between"><p class="room-code">' + T('Room') + ' <b dir="ltr">' + esc(r.code) + '</b></p>' +
-          '<div class="row" style="gap:8px">' + (host ? langButton() : '') + '<button class="dark-pill" data-act="invite">' + T('Invite') + '</button></div></div>' +
+          '<div class="row" style="gap:8px"><button class="dark-pill" data-act="invite">' + T('Invite') + '</button></div></div>' +
         '<div class="room-players">' + roomPlayers() + '</div>' +
         '<div class="room-tools">' +
           (host && r.players.length > 1 ? '<span class="room-tip">' + T('Tap a bro to remove them.') + '</span>' : '<span></span>') +

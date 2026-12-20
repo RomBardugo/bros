@@ -485,6 +485,7 @@
     '{team} needs a bro': '{team} צריכים ברו',
     'Every team needs a bro': 'כל קבוצה צריכה ברו',
     'Who was who': 'מי היה מי',
+    'The language is set when the room is made': 'השפה נקבעת כשפותחים את החדר',
     'Got a room code from a friend?': 'קיבלת ברו קוד מחבר?',
     'Join my friends': 'הצטרף לחבר׳ה',
     'Start a new room': 'פתח חדר חדש',
