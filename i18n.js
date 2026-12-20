@@ -474,7 +474,7 @@
     'Five friends in a group hug, with Bro in the middle': 'חמישה חברים בחיבוק קבוצתי, וברו באמצע',
     'Let’s play': 'יאללה משחקים',
     'Bro waving hello': 'ברו מנופף לשלום',
-    'Hi! I’m Bro.': 'היי! אני ברו.',
+    'Hi Bro!': 'היי ברו!',
     'What’s your name?': 'איך קוראים לך?',
     'Type your name': 'כתוב את השם שלך',
     'Ready to play?': 'מוכן לשחק?',

@@ -495,7 +495,7 @@
         '<img src="/art/bro-wave.svg" alt="' + T('Bro waving hello') + '">' +
       '</div>' +
       '<div class="join-body">' +
-        '<h1 class="h-title">' + T('Hi! I\u2019m Bro.') + '<br>' + T('Ready to play?') + '</h1>' +
+        '<h1 class="h-title">' + T('Hi Bro!') + '<br>' + T('Ready to play?') + '</h1>' +
         '<label for="code" class="join-q">' + T('Got a room code from a friend?') + '</label>' +
         '<input id="code" class="soft-field code" data-model="code" data-enter="goJoin" value="' + esc(ui.code) + '" maxlength="4" placeholder="' + T('BRO CODE') + '" dir="ltr" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false">' +
         '<div class="grow"></div>' +
