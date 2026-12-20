@@ -7,7 +7,8 @@ const { createStore, GameError } = require('./rooms');
 
 // Works both in this repo layout (server/ + public/) and in a flat deploy copy.
 const PUBLIC_DIR = [path.join(__dirname, 'public'), path.join(__dirname, '..', 'public')].find((d) => fs.existsSync(d)) || __dirname;
-const STATIC_FILES = new Set(['index.html', 'styles.css', 'app.js', 'i18n.js', 'sound.js', 'icon.svg']);
+const STATIC_FILES = new Set(['index.html', 'styles.css', 'app.js', 'i18n.js', 'sound.js', 'icon.svg', 'characters.js']);
+const ART_FILE = /^(characters|art)\/[a-z0-9-]+\.svg$/; // character pictures and illustrations
 const MAX_BODY = 400 * 1024; // Guess Who pictures are shrunk on the phone first
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -94,7 +95,7 @@ function createServer() {
     let rel = decodeURIComponent(pathname);
     if (rel === '/' || /^\/r\/[0-9]{4}\/?$/.test(rel)) rel = '/index.html';
     const name = rel.replace(/^\/+/, '');
-    if (!STATIC_FILES.has(name)) {
+    if (!STATIC_FILES.has(name) && !ART_FILE.test(name)) {
       if (path.extname(name)) {
         res.writeHead(404, { 'Content-Type': 'text/plain' });
         res.end('Not found');

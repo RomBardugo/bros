@@ -2,6 +2,8 @@
 
 const crypto = require('crypto');
 const { ALL_WORDS, CHARADES_WORDS } = require('./words');
+const { CHARACTERS } = require('./characters');
+const CHARACTER_IDS = new Set(CHARACTERS.map((c) => c.id));
 
 const MAX_PLAYERS = 12;
 const MAX_NAME = 14;
@@ -136,6 +138,7 @@ function createStore(opts = {}) {
       name,
       vibe: clampInt(vibe, 0, 3, 0),
       color,
+      character: null, // picked on the "Pick your look" screen; one player per character
       team: null,
       words: [],
       people: [],
@@ -788,6 +791,16 @@ function createStore(opts = {}) {
       if (room.stage !== 'lobby') throw new GameError('People are locked once the game starts');
       me.people = me.people.filter((e) => e.id !== a.personId);
     } },
+    // One character per player in a room. The check runs here on the server, so two
+    // phones tapping the same character at the same moment can't both get it.
+    pickCharacter: { fn(room, me, a) {
+      const id = String(a.character || '');
+      if (!CHARACTER_IDS.has(id)) throw new GameError('Pick a character from the list');
+      if (me.character === id) return;
+      const holder = room.players.find((p) => p.id !== me.id && p.character === id);
+      if (holder) throw new GameError(`${holder.name} has it. Pick another one!`, 409);
+      me.character = id;
+    } },
     kick: { host: true, fn(room, me, a) {
       if (a.playerId === me.id) throw new GameError('You can\u2019t kick yourself');
       removePlayer(room, a.playerId);
@@ -1086,7 +1099,7 @@ function createStore(opts = {}) {
 
     const out = {
       serverNow: now(),
-      me: { id: me.id, name: me.name, isHost },
+      me: { id: me.id, name: me.name, isHost, character: me.character },
       room: {
         code: room.code,
         hostId: room.hostId,
@@ -1094,7 +1107,7 @@ function createStore(opts = {}) {
         stage: room.stage,
         settings: { ...room.settings, maxImposters: Math.max(1, Math.floor((room.players.length - 1) / 2)) },
         players: room.players.map((p) => ({
-          id: p.id, name: p.name, vibe: p.vibe, color: p.color, team: p.team,
+          id: p.id, name: p.name, vibe: p.vibe, color: p.color, character: p.character, team: p.team,
           connected: p.connections > 0, isHost: p.id === room.hostId, wordCount: p.words.length, peopleCount: p.people.length,
         })),
         teams: TEAMS.slice(0, room.settings.teamCount).map((t, i) => ({

@@ -60,10 +60,10 @@
   ];
   const TURN_CHOICES = [30, 45, 60, 90];
   const GAMES = {
-    imposter: { name: 'Imposter', color: 'var(--tomato)', icon: 'mask' },
+    imposter: { name: 'Imposter', color: 'var(--grape)', icon: 'mask' },
     charades: { name: 'Charades', color: 'var(--mint)', icon: 'clock' },
     hearts: { name: '3 of Hearts', color: 'var(--pink)', icon: 'heart' },
-    whoami: { name: 'Guess Who', color: 'var(--grape)', icon: 'who' },
+    whoami: { name: 'Guess Who', color: 'var(--blue)', icon: 'who' },
   };
   const GAME_ORDER = ['imposter', 'charades', 'hearts', 'whoami'];
   const SUIT = { H: '\u2665\uFE0E', D: '\u2666\uFE0E', C: '\u2663\uFE0E', S: '\u2660\uFE0E' };
@@ -71,7 +71,7 @@
   // ---------- local state ----------
 
   const ui = {
-    screen: 'home', // home | name (only before joining a room)
+    screen: 'welcome', // welcome | join (only before joining a room)
     mode: 'join', // join | create
     code: '',
     name: '',
@@ -94,6 +94,8 @@
     guess: '',
     pile: null,
     help: null, // { game, step } while the how-to-play popup is open
+    picking: false, // reopened "Pick your look" from the room
+    pickSel: null, // character previewed on "Pick your look"
   };
 
   let drag = null; // the messy-pile card under my finger
@@ -165,6 +167,12 @@
       const prev = state;
       state = next;
       if (next.room.settings.lang) setLang(next.room.settings.lang);
+      const grabbed = ui.pickSel && ui.pickSel !== next.me.character && next.room.players.find((p) => p.character === ui.pickSel && p.id !== next.me.id);
+      if (grabbed && (ui.picking || !next.me.character)) {
+        ui.pickSel = null;
+        ui.pickLost = true; // don't let "That's me" silently pick a different one
+        toast(T('{name} just took that one', { name: grabbed.name }));
+      }
       react(prev, next);
       render();
     });
@@ -189,8 +197,10 @@
     const code = session && session.code;
     saveSession(null);
     state = null;
-    ui.screen = 'home';
+    ui.screen = 'join';
     ui.teamsOpen = false;
+    ui.picking = false;
+    ui.pickSel = null;
     ui.code = code || '';
     history.replaceState(null, '', '/');
     if (message) toast(message);
@@ -435,54 +445,112 @@
     '</div>';
   }
 
+  // ---------- characters ----------
+
+  const CHARS = window.CHARACTERS || [];
+  const CHAR_BY_ID = {};
+  CHARS.forEach((c) => { CHAR_BY_ID[c.id] = c; });
+  // Character pictures share one canvas (-96 -108 200 198). A crop shows part of it in a box.
+  const CROP_HEAD = [-80, -90, 160, 160];
+  const CROP_TILE = [-92, -108, 194, 180];
+  const CROP_BIG = [-92, -104, 184, 181];
+  function charImg(id, crop) {
+    const [x, y, w, h] = crop || CROP_HEAD;
+    const st = 'width:' + (20000 / w).toFixed(2) + '%;height:' + (19800 / h).toFixed(2) + '%;left:' + (-(x + 96) * 100 / w).toFixed(2) + '%;top:' + (-(y + 108) * 100 / h).toFixed(2) + '%';
+    return '<img class="cimg" src="/characters/' + esc(id) + '.svg" alt="" draggable="false" style="' + st + '">';
+  }
+  // A round face. Always shown next to the player's name by the caller.
+  function face(p, size, extra) {
+    const c = p && CHAR_BY_ID[p.character];
+    const s = 'width:' + size + 'px;height:' + size + 'px;background:' + (c ? c.bg : '#fff');
+    return '<span class="face' + (c ? '' : ' empty') + (extra ? ' ' + extra : '') + '" style="' + s + '" aria-hidden="true">' + (c ? charImg(c.id, CROP_HEAD) : '<b>?</b>') + '</span>';
+  }
+  function takenBy(charId) {
+    return state ? state.room.players.find((p) => p.character === charId && p.id !== state.me.id) : null;
+  }
+  const NAV_ICONS = {
+    games: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="11" rx="5"/><path d="M8 10.500v4M6 12.500h4M16 12.500h.01"/></svg>',
+    me: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.500 20c1-4 4-5.500 7.500-5.500s6.500 1.500 7.500 5.500"/></svg>',
+    down: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>',
+  };
+
   // ---------- screens: before joining ----------
 
-  function homeScreen() {
-    const ready = ui.code.length === 4;
-    return '<div class="screen home">' +
-      '<div class="row between" style="align-items:flex-start"><div class="logo"><span>Bros</span></div>' + langButton() + '</div>' +
-      '<section class="join-card home-card">' +
-        '<label for="code" class="display home-title">' + T('Join the crew') + '</label>' +
-        '<div class="small" style="font-size:15px">' + (ready ? T('Locked in. Hit Go!') : T('Ask the host for the 4-digit code')) + '</div>' +
-        '<div class="home-art" aria-hidden="true">' + icon('team', 150, 1.4) + '</div>' +
-        '<input id="code" class="field code-field" data-model="code" data-enter="goJoin" value="' + esc(ui.code) + '" maxlength="4" placeholder="' + T('BRO CODE') + '" dir="ltr" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false">' +
-        '<button class="go pop" data-act="goJoin"' + dis(!ready || ui.busy) + '>' + T('Go!') + '</button>' +
-      '</section>' +
-      '<section class="host-card home-card">' +
-        '<h2 class="display home-title">' + T('Hosting tonight?') + '</h2>' +
-        '<div class="small" style="font-size:15px">' + T('One room, one code. Pick games inside.') + '</div>' +
-        '<div class="home-art" aria-hidden="true">' + icon('home', 150, 1.4) + '</div>' +
-        '<button class="btn pop" data-act="create">' + icon('plus', 24, 3) + T('Create a room') + '</button>' +
-      '</section>' +
+  function welcomeScreen() {
+    return '<div class="screen welcome">' +
+      '<div class="welcome-top"><h1 class="welcome-logo">Bros</h1><p>' + T('Your friends. Your phones. Game on.') + '</p></div>' +
+      '<img class="welcome-art" src="/art/welcome-crew.svg" alt="' + T('Five friends in a group hug, with Bro in the middle') + '">' +
+      '<div class="welcome-go"><button class="cta cream big" data-act="toJoin">' + T('Let\u2019s play') + '</button></div>' +
     '</div>';
   }
 
-  function nameScreen() {
+  function joinScreen() {
     const name = ui.name.trim();
-    const vibe = VIBES[ui.vibe] || VIBES[0];
-    return '<div class="screen">' +
-      '<div class="row between">' +
-        '<button class="icon-btn pop" data-act="home" aria-label="' + T('Back') + '">' + icon('back') + '</button>' +
-        '<div class="row" style="gap:10px"><div style="font-weight:900;font-size:15px">' + (ui.mode === 'create' ? T('Hosting a new room') : T('Joining {code}', { code: '<span class="display" dir="ltr" style="font-size:20px;letter-spacing:2px">' + esc(ui.code) + '</span>' })) + '</div>' + (ui.mode === 'create' ? langButton() : '') + '</div>' +
+    const ready = ui.code.length === 4;
+    return '<div class="screen join">' +
+      '<div class="join-art">' +
+        '<button class="round-btn" data-act="welcome" aria-label="' + T('Back') + '">' + icon('back', 22, 3) + '</button>' +
+        langButton() +
+        '<img src="/art/bro-wave.svg" alt="' + T('Bro waving hello') + '">' +
       '</div>' +
-      '<div class="nametag">' +
-        '<div class="top"><b>' + T('HELLO') + '</b><span class="label">' + T('my name is') + '</span></div>' +
-        '<div class="body">' +
-          '<label for="name" class="sr">' + T('Your name') + '</label>' +
-          '<input id="name" data-model="name" data-enter="submitName" value="' + esc(ui.name) + '" maxlength="14" placeholder="' + T('tap to write') + '" autocomplete="nickname" spellcheck="false">' +
-          '<div class="face" aria-hidden="true">' + esc(vibe.mark) + '</div>' +
-        '</div>' +
+      '<div class="join-body">' +
+        '<h1 class="h-title">' + T('Hi! I\u2019m Bro.') + '<br>' + T('What\u2019s your name?') + '</h1>' +
+        '<label for="name" class="sr">' + T('Your name') + '</label>' +
+        '<input id="name" class="soft-field" data-model="name" data-enter="goJoin" value="' + esc(ui.name) + '" maxlength="14" placeholder="' + T('Type your name') + '" autocomplete="nickname" spellcheck="false">' +
+        '<label for="code" class="join-q">' + T('Got a room code from a friend?') + '</label>' +
+        '<input id="code" class="soft-field code" data-model="code" data-enter="goJoin" value="' + esc(ui.code) + '" maxlength="4" placeholder="' + T('BRO CODE') + '" dir="ltr" inputmode="numeric" pattern="[0-9]*" autocomplete="off" spellcheck="false">' +
+        '<div class="grow"></div>' +
+        '<button class="cta" data-act="goJoin"' + dis(!name || !ready || ui.busy) + '>' + (ui.busy && ui.mode === 'join' ? T('One sec…') : T('Join my friends')) + '</button>' +
+        '<button class="cta ghost" data-act="create"' + dis(!name || ui.busy) + '>' + (ui.busy && ui.mode === 'create' ? T('One sec…') : T('Start a new room')) + '</button>' +
+        '<div class="join-hint">' + (!name ? T('Write your name first') : '\u00a0') + '</div>' +
       '</div>' +
-      (ui.mode === 'create' ? '<div class="small center">' + T('You pick the language for everyone in the room.') + '</div>' : '') +
-      '<div class="grow"></div>' +
-      '<button class="btn mint pop" data-act="submitName"' + dis(!name || ui.busy) + '>' +
-        (ui.busy ? T('One sec…') : !name ? T('Write your name') : ui.mode === 'create' ? T('Create the room') : T('Stick it on & join')) +
-      '</button>' +
     '</div>';
   }
 
   function loadingScreen() {
     return '<div class="screen center">' + offlineBar() + '<div class="grow"></div>' + waitingDots(T('Getting your seat…')) + '<div class="grow"></div></div>';
+  }
+
+  // ---------- pick your look ----------
+
+  function pickScreen() {
+    const mine = state.me.character;
+    let sel = ui.pickSel && CHAR_BY_ID[ui.pickSel] && !takenBy(ui.pickSel) ? ui.pickSel : null;
+    if (!sel) sel = mine || (CHARS.find((c) => !takenBy(c.id)) || {}).id || null;
+    ui.pickSel = sel;
+    const c = CHAR_BY_ID[sel];
+    const firstTime = !mine;
+    const sureLeave = ui.confirm === 'leave';
+    const back = firstTime
+      ? (sureLeave
+        ? '<button class="mini-pill" data-act="leave">' + T('Leave? Tap again') + '</button>'
+        : '<button class="square-btn" data-act="leave" aria-label="' + T('Leave room') + '">' + icon('back', 22, 3) + '</button>')
+      : '<button class="square-btn" data-act="pickClose" aria-label="' + T('Back') + '">' + icon('back', 22, 3) + '</button>';
+    const tiles = CHARS.map((ch) => {
+      const holder = takenBy(ch.id);
+      if (holder) {
+        return '<div class="ptile taken" data-key="t' + ch.id + '"><div class="pbox">' + charImg(ch.id, CROP_TILE) + '</div><span class="plabel"><b>' + T('{name} has it', { name: '<bdi>' + esc(holder.name) + '</bdi>' }) + '</b></span></div>';
+      }
+      const on = ch.id === sel;
+      return '<div class="ptile" data-key="t' + ch.id + '"><button class="pbox' + (on ? ' on' : '') + '" style="background:' + ch.bg + '" data-act="pickSel" data-id="' + ch.id + '" aria-pressed="' + on + '" aria-label="' + esc(T(ch.name)) + '">' + charImg(ch.id, CROP_TILE) + '</button><span class="plabel">' + esc(T(ch.short)) + '</span></div>';
+    }).join('');
+    return '<div class="screen pick">' + offlineBar() +
+      '<div class="pick-top">' +
+        '<div class="pick-head">' + back + '<h1 class="h-title">' + T('Pick your look') + '</h1></div>' +
+        (c
+          ? '<div class="pick-preview" data-key="pv' + c.id + '">' +
+              '<div class="pick-big">' + charImg(c.id, CROP_BIG) + '</div>' +
+              '<div class="pick-text"><p class="pick-name">' + esc(T(c.name)) + '</p><p class="pick-line">' + esc(T(c.line)) + '</p>' +
+              '<span class="me-pill big">' + T('{name} (you)', { name: '<bdi>' + esc(state.me.name) + '</bdi>' }) + '</span></div>' +
+            '</div>'
+          : '<div class="pick-preview"><p class="pick-line">' + T('Everyone\u2019s taken!') + '</p></div>') +
+      '</div>' +
+      '<div class="pick-list" tabindex="0" role="region" aria-label="' + T('All characters, scroll for more') + '"><div class="pick-grid">' + tiles + '</div></div>' +
+      '<div class="pick-foot">' +
+        '<span class="scroll-tag">' + T('{n} bros, scroll', { n: CHARS.length }) + NAV_ICONS.down + '</span>' +
+        '<button class="cta" data-act="pickDone"' + dis(!sel || ui.busy || ui.pickLost) + '>' + (ui.pickLost ? T('Pick another one') : T('That\u2019s me')) + '</button>' +
+      '</div>' +
+    '</div>';
   }
 
   // ---------- lobby ----------
@@ -512,20 +580,6 @@
     if (small) return { ok: false, hint: T('{team} needs at least 2 bros', { team: teamName(small) }) };
     const fill = Math.max(0, n * r.wordsPerPlayer - r.hatCount);
     return { ok: true, hint: T('{bros} · {n} teams · {words}', { bros: plural(n, 'bro'), n: r.teams.length, words: plural(r.hatCount, 'word') }) + (fill ? T(' + extras') : '') };
-  }
-
-  function crewChips() {
-    const r = state.room;
-    return r.players.map((p) => {
-      const open = state.me.isHost && ui.kickId === p.id && p.id !== state.me.id;
-      return '<span class="chip popin' + (p.connected ? '' : ' offline') + '" data-key="' + esc(p.id) + '">' +
-        (state.me.isHost && p.id !== state.me.id
-          ? '<button class="chip-btn" data-act="kickToggle" data-id="' + esc(p.id) + '" aria-label="' + T('Options for {name}', { name: esc(p.name) }) + '" style="border:0;background:none;padding:0;display:inline-flex;align-items:center;gap:6px;font:inherit">' + avatar(p) + '<span class="name">' + esc(p.name) + '</span></button>'
-          : avatar(p) + '<span class="name">' + (p.id === state.me.id ? T('{name} (you)', { name: esc(p.name) }) : esc(p.name)) + '</span>') +
-        (p.isHost ? '<span class="badge">' + T('HOST') + '</span>' : '') +
-        (open ? '<button class="x" data-act="kick" data-id="' + esc(p.id) + '" aria-label="' + T('Remove {name}', { name: esc(p.name) }) + '">×</button>' : '') +
-      '</span>';
-    }).join('');
   }
 
   function wordBox() {
@@ -623,44 +677,78 @@
       '<div class="row between card flat" style="padding:8px 14px;background:var(--yellow)"><span style="font-weight:900">' + T('Words in the hat') + '</span><span class="display" style="font-size:28px">' + r.hatCount + '</span></div>';
   }
 
+  const GAME_LINES = { imposter: 'Who is faking it?', charades: 'Act, no talking', hearts: 'Draw it and win', whoami: 'Who did you get?' };
+
+  function roomPlayers() {
+    const r = state.room;
+    const host = state.me.isHost;
+    return r.players.map((p) => {
+      const me = p.id === state.me.id;
+      const open = host && ui.kickId === p.id && !me;
+      const label = esc(p.name);
+      const inner = face(p, 52, me ? 'mine' : '') +
+        (p.isHost ? '<span class="host-star" title="' + T('Host') + '">' + T('HOST') + '</span>' : '') +
+        '<span class="pname' + (me ? ' me-pill' : '') + '">' + label + '</span>' +
+        (!p.character ? '<span class="psub">' + T('picking…') + '</span>' : '');
+      return '<div class="rp popin' + (p.connected ? '' : ' offline') + '" data-key="' + esc(p.id) + '">' +
+        (host && !me
+          ? '<button class="rp-btn" data-act="kickToggle" data-id="' + esc(p.id) + '" aria-label="' + T('Options for {name}', { name: esc(p.name) }) + '">' + inner + '</button>'
+          : inner) +
+        (open ? '<button class="rp-kick" data-act="kick" data-id="' + esc(p.id) + '">' + T('Remove {name}', { name: esc(p.name) }) + '</button>' : '') +
+      '</div>';
+    }).join('');
+  }
+
+  function gameCards() {
+    const r = state.room;
+    const host = state.me.isHost;
+    return '<div class="game-cards' + (host ? '' : ' guest') + '">' + GAME_ORDER.map((id) => {
+      const on = r.game === id;
+      const body = '<img src="/art/game-' + id + '.svg" alt="">' +
+        '<span class="gc-text"><span class="gc-name">' + esc(T(GAMES[id].name)) + '</span><span class="gc-line">' + esc(T(GAME_LINES[id])) + '</span></span>';
+      return '<div class="gc-slot' + (on ? ' on' : '') + '">' +
+        (host
+          ? '<button class="gc" data-act="setGame" data-game="' + id + '" aria-pressed="' + on + '">' + body + '</button>'
+          : '<div class="gc">' + body + '</div>') +
+        '<button class="help-btn mini-q pop" data-act="help" data-game="' + id + '" aria-label="' + T('How to play {game}', { game: esc(T(GAMES[id].name)) }) + '">?</button>' +
+      '</div>';
+    }).join('') + '</div>';
+  }
+
   function lobbyScreen() {
     const r = state.room;
     const host = state.me.isHost;
     const g = GAMES[r.game];
     const check = startCheck();
-    return '<div class="screen">' +
+    const me = player(state.me.id);
+    const sureLeave = ui.confirm === 'leave';
+    return '<div class="screen room">' +
       offlineBar() +
-      '<div class="row between">' +
-        '<button class="' + (ui.confirm === 'leave' ? 'mini yellow' : 'icon-btn') + ' pop" data-act="leave" aria-label="' + T('Leave room') + '">' + (ui.confirm === 'leave' ? T('Leave? Tap again') : icon('close', 20, 2.8)) + '</button>' +
-        '<div class="row" style="gap:10px">' + (host ? '<span class="badge" style="font-size:12px;padding:4px 8px">' + T('YOU\'RE THE HOST') + '</span>' + langButton() : '') + '</div>' +
+      '<div class="room-head">' +
+        face(me, 54, 'mine') +
+        '<div class="grow"><p class="hey">' + T('Hey {name},', { name: '<bdi>' + esc(state.me.name) + '</bdi>' }) + '</p><h1 class="h-title">' + (host ? T('what are we playing?') : T('the host picks the game')) + '</h1></div>' +
       '</div>' +
-      '<section class="code-card">' +
-        '<div><div class="label">' + T('Room code') + '</div><div class="code" dir="ltr">' + esc(r.code) + '</div></div>' +
-        '<button class="mini pop" data-act="invite">' + icon('share', 18, 2.4) + T('Invite') + '</button>' +
-      '</section>' +
-      (host
-        ? '<section class="col"><div class="row between"><h2 class="display h2">' + T('Pick tonight\'s game') + '</h2><span class="small" style="color:var(--muted)">' + T('Tap ? for the rules') + '</span></div><div class="grid2">' +
-            GAME_ORDER.map((id) =>
-              '<div class="game-slot' + (r.game === id ? ' sel' : '') + '">' +
-                '<button class="game-pick pop' + (r.game === id ? ' sel' : '') + '" style="background:' + GAMES[id].color + '" data-act="setGame" data-game="' + id + '" aria-pressed="' + (r.game === id) + '">' + icon(GAMES[id].icon, 24, 2.2) + esc(T(GAMES[id].name)) + '</button>' +
-                '<button class="help-btn mini-q pop" data-act="help" data-game="' + id + '" aria-label="' + T('How to play {game}', { game: esc(T(GAMES[id].name)) }) + '">?</button>' +
-              '</div>'
-            ).join('') +
-          '</div></section>'
-        : '<section class="card flat row between" style="padding:10px 14px"><span style="font-weight:900">' + T('Host picked') + '</span><span class="row" style="gap:10px"><span class="tag tilt-l" style="background:' + g.color + ';box-shadow:none">' + esc(T(g.name)) + '</span>' + helpButton(r.game) + '</span></section>') +
-      '<section class="col">' +
-        '<div class="row between"><h2 class="display h2">' + T('The crew') + '</h2><span style="font-weight:900">' + r.players.length + ' / 12</span></div>' +
-        '<div class="row wrap" style="gap:8px">' + crewChips() +
-          '<span class="chip" style="border-style:dashed;box-shadow:none;padding:5px 12px;font-size:13px"><i class="blink"></i>' + T('waiting for bros…') + '</span>' +
+      '<section class="room-card">' +
+        '<div class="row between"><p class="room-code">' + T('Room') + ' <b dir="ltr">' + esc(r.code) + '</b></p>' +
+          '<div class="row" style="gap:8px">' + (host ? langButton() : '') + '<button class="dark-pill" data-act="invite">' + T('Invite') + '</button></div></div>' +
+        '<div class="room-players">' + roomPlayers() + '</div>' +
+        '<div class="room-tools">' +
+          (host && r.players.length > 1 ? '<span class="room-tip">' + T('Tap a bro to remove them.') + '</span>' : '<span></span>') +
+          '<button class="room-leave' + (sureLeave ? ' sure' : '') + '" data-act="leave">' + (sureLeave ? T('Leave? Tap again') : T('Leave room')) + '</button>' +
         '</div>' +
-        (host && r.players.length > 1 ? '<div class="small" style="color:var(--muted)">' + T('Tap a bro to remove them.') + '</div>' : '') +
       '</section>' +
-      lobbySettings() +
-      '<div class="grow"></div>' +
-      (host
-        ? '<div class="col" style="gap:8px"><div class="center small" style="font-size:14px">' + esc(check.hint) + '</div>' +
-            '<button class="btn pop" style="box-shadow:5px 5px 0 ' + g.color + '" data-act="start"' + dis(!check.ok) + '>' + T('Start {game}', { game: esc(T(g.name)) }) + '</button></div>'
-        : waitingDots(T('Waiting for the host to start'))) +
+      (host ? '' : '<div class="host-picked">' + T('Host picked') + ' <b>' + esc(T(g.name)) + '</b></div>') +
+      gameCards() +
+      '<div class="room-settings">' + lobbySettings() + '</div>' +
+      '<div class="room-foot">' +
+        (host
+          ? '<div class="start-row"><div class="start-hint">' + esc(check.hint) + '</div><button class="cta" data-act="start"' + dis(!check.ok) + '>' + T('Start {game}', { game: esc(T(g.name)) }) + '</button></div>'
+          : '<div class="start-row">' + waitingDots(T('Waiting for the host to start')) + '</div>') +
+        '<nav class="tabbar">' +
+          '<button class="tab on" data-act="toTop" aria-label="' + T('Games') + '">' + NAV_ICONS.games + T('Games') + '</button>' +
+          '<button class="tab" data-act="pickOpen" aria-label="' + T('Change my character') + '">' + NAV_ICONS.me + '</button>' +
+        '</nav>' +
+      '</div>' +
     '</div>';
   }
 
@@ -1330,8 +1418,9 @@
   // ---------- render ----------
 
   function screenHtml() {
-    if (!session) return ui.screen === 'name' ? nameScreen() : homeScreen();
+    if (!session) return ui.screen === 'join' ? joinScreen() : welcomeScreen();
     if (!state) return loadingScreen();
+    if (!state.me.character || ui.picking) return pickScreen();
     const stage = state.room.stage;
     if (stage === 'imposter' && state.imposter) return imposterScreen();
     if (stage === 'charades' && state.charades) return charadesScreen();
@@ -1409,6 +1498,23 @@
     });
   }
 
+  // Joins or creates the room with the name typed on the join screen.
+  async function enterRoom() {
+    const name = ui.name.trim();
+    const body = { name, vibe: ui.vibe, lang };
+    const data = ui.mode === 'create'
+      ? await api('POST', '/api/rooms', body)
+      : await api('POST', '/api/rooms/' + ui.code + '/join', body);
+    saveSession({ code: data.code, token: data.token, playerId: data.playerId });
+    try { localStorage.setItem('bros.profile', JSON.stringify({ name, vibe: ui.vibe })); } catch (e) { /* ignore */ }
+    history.replaceState(null, '', '/r/' + data.code);
+    ui.picking = false;
+    ui.pickSel = null;
+    ui.pickLost = false;
+    state = null;
+    connect();
+  }
+
   // ---------- actions from taps ----------
 
   const actions = {
@@ -1442,8 +1548,20 @@
     helpBackdrop(el, e) {
       if (e.target === el) actions.helpClose();
     },
+    toJoin() {
+      ui.screen = 'join';
+      render();
+      focusSoon(ui.name.trim() ? 'code' : 'name');
+    },
+    welcome() {
+      ui.screen = 'welcome';
+      render();
+    },
     async goJoin() {
-      if (ui.code.length !== 4 || ui.busy) return;
+      if (!ui.name.trim()) return focusSoon('name');
+      if (ui.code.length !== 4) return focusSoon('code');
+      if (ui.busy) return;
+      ui.mode = 'join';
       ui.busy = true;
       render();
       try {
@@ -1452,9 +1570,7 @@
         else if (info.full) toast('That room is full (12 bros max)');
         else {
           if (info.lang) setLang(info.lang);
-          ui.mode = 'join';
-          ui.screen = 'name';
-          focusSoon('name');
+          await enterRoom();
         }
       } catch (e) {
         toast(e.message);
@@ -1462,40 +1578,51 @@
       ui.busy = false;
       render();
     },
-    create() {
+    async create() {
+      if (!ui.name.trim() || ui.busy) return;
       ui.mode = 'create';
-      ui.screen = 'name';
-      render();
-      focusSoon('name');
-    },
-    home() {
-      ui.screen = 'home';
-      render();
-    },
-    vibe(el) {
-      ui.vibe = Number(el.dataset.v) || 0;
-      render();
-    },
-    async submitName() {
-      const name = ui.name.trim();
-      if (!name || ui.busy) return;
       ui.busy = true;
       render();
       try {
-        const body = { name, vibe: ui.vibe, lang };
-        const data = ui.mode === 'create'
-          ? await api('POST', '/api/rooms', body)
-          : await api('POST', '/api/rooms/' + ui.code + '/join', body);
-        saveSession({ code: data.code, token: data.token, playerId: data.playerId });
-        try { localStorage.setItem('bros.profile', JSON.stringify({ name, vibe: ui.vibe })); } catch (e) { /* ignore */ }
-        history.replaceState(null, '', '/r/' + data.code);
-        state = null;
-        connect();
+        await enterRoom();
       } catch (e) {
         toast(e.message);
       }
       ui.busy = false;
       render();
+    },
+    pickSel(el) {
+      ui.pickSel = el.dataset.id;
+      ui.pickLost = false;
+      render();
+    },
+    async pickDone() {
+      const id = ui.pickSel;
+      if (!id || ui.busy || ui.pickLost) return;
+      ui.busy = true;
+      render();
+      const ok = await send('pickCharacter', { character: id });
+      ui.busy = false;
+      if (ok) {
+        ui.picking = false;
+        window.scrollTo(0, 0);
+      }
+      render();
+    },
+    pickOpen() {
+      ui.picking = true;
+      ui.pickLost = false;
+      ui.pickSel = state.me.character;
+      ui.kickId = null;
+      render();
+      window.scrollTo(0, 0);
+    },
+    pickClose() {
+      ui.picking = false;
+      render();
+    },
+    toTop() {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     },
     async leave() {
       if (!confirmTap('leave')) return;
@@ -1902,5 +2029,9 @@
   }
   applyLang();
   render();
-  if (link && !session) actions.goJoin();
+  if (link && !session) {
+    ui.screen = 'join';
+    render();
+    focusSoon(ui.name.trim() ? 'code' : 'name');
+  }
 })();

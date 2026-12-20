@@ -8,6 +8,8 @@ Games:
 - **3 of Hearts**: a deck of face-down cards. Players take turns flipping one; whoever flips the 3 of hearts wins. The host picks the deck: one card per player (someone wins in a single round) or the full 52. On the messy pile, the bro whose turn it is can drag cards around and every phone watches them move; nobody else can touch the cards. Wins are tallied for the night.
 - **Guess Who**: everyone adds people to a pool (a name, a photo, or both). Each player is given a different person from the pool, never one they added. Every phone shows everyone else's person but hides your own. The guessing happens out loud; tap "I guessed it!" to see yours. The host can reveal everyone or deal a new round.
 
+Everyone joins with a name, then picks a character on "Pick your look" (21 characters in `characters.js`, pictures in `characters/`). Each character can belong to only one player in a room: the server checks it, so two phones tapping the same one at once can't both get it, and it frees up again when that player leaves. A character is always shown together with the player's name, and your own name sits in a coral pill.
+
 The host picks the language for the whole room: English (default) or Hebrew, with the small US / Israel flags when creating the room and in the lobby. Everyone in the room follows it, and Hebrew gets a right-to-left layout. Every Hebrew string lives in `i18n.js`, keyed by the English text; new text in `app.js` goes through `T('...')` and needs a Hebrew line there.
 
 Every game has a yellow "?" button (in the lobby and at the top of the game) that opens a short step-by-step "How to play" popup. The steps live in `RULES` in `app.js`.
