@@ -6,8 +6,8 @@ Notes for Claude (and anyone else) working on **Bros**, a site for live party ga
 
 - **Live:** https://bros-tyel.onrender.com (Render free plan, one instance).
 - **Deploys are manual.** Pushing to `main` does NOT deploy by itself, because the Render service was created from the public repo URL and has no GitHub webhook. After a push, the owner opens Render and runs **Manual Deploy → Deploy latest commit**. So treat a push to `main` as "going live" and only push there when the owner approves.
-- **Done and live:** the new coral/cream design with 21 player characters, all four games restyled, the yellow "?" how-to-play popup, English and Hebrew, and the latest Imposter changes (see below).
-- **Built, not yet deployed** (branch `claude/new-games-screens`): **Most Likely To**, the fifth game. Screens for a sixth, **The Race**, are mocked up in `mockups/` and waiting on the owner.
+- **On `main`:** the coral/cream design with 21 player characters, all five games restyled, the yellow "?" how-to-play popup, English and Hebrew, the latest Imposter changes (see below), and **Most Likely To**, the fifth game. The owner still has to run Manual Deploy in Render for it to be live.
+- **Not built:** screens for a sixth game, **The Race**, are mocked up in `mockups/` and waiting on the owner.
 - **Open items:**
   - A *Scores* screen exists in the design (points per player across the night). The app has no scoring for it yet, so the owner needs to decide the rules first.
   - Guess Who is styled as a draft and waits for the owner's feedback.
