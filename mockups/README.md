@@ -47,18 +47,21 @@ repo root, or open the file after running `python3 -m http.server` from the root
   the question card, so the title, mute and "?" all fit without truncating.
 - **Voters show inside the result chart**, as small faces under each bro, rather than
   in a separate card — closer to the spec's wording and it saves a screenful.
-- **The track is a real surface**: asphalt with grain, a red-and-white kerb down each
-  side, painted lane edges, centre dashes, rubber laid on the racing line and grass
-  beyond. All CSS gradients, so nothing extra to load.
-- **Obstacles are drawn from above with a cast shadow** — a wooden crate, a rippling
-  puddle, a faceted rock, a traffic cone and a tyre — so the track reads as something
-  you run over. The spec lists three types; the cone and tyre are extras in the same
-  family, there to keep a long race from repeating itself. Say the word and I drop them.
-- **The gameplay shows on screen**: a bro mid-jump has a dashed ring and a dropped
-  shadow, a bro who missed is face-down with stars, everyone trails speed streaks, and
-  the jump pad shows the timing bar and the PERFECT window while an obstacle is in range.
+- **Running is a rhythm, not a race of thumbs.** The pace bar has the speed cap drawn
+  on it, so you can see that tapping faster than the rhythm buys nothing. Keeps a
+  twelve-year-old cousin and an uncle on the same footing.
+- **Two verbs, not one.** Raised hazards (crate, rock, tyre) mean *jump*. Flat wide ones
+  (puddle, oil) sit against one side of the lane and leave a gap — those mean *swerve*,
+  and the gap shows you where to go. One tap each; the swerve picks the open side itself.
+- **The fake block has a tell**: it is see-through with a dashed edge. Spot it and run
+  straight through; jump it and you lose the half second. Now it is a read, not a tax.
+- **Mix-up is gone.** It was the only sabotage that made the controls feel broken instead
+  of making the room laugh. Five left: banana, freeze, fog, fake block, lightning.
+- **Shorter races, three by default** — medium is about 35 seconds.
+- **Capped at 8 bros** in a race. The standings are a two-column grid so eight still fit
+  above the track, and every row is a tap to aim at.
 - **The race is seen from straight above**, and only profile pictures move — no character
-  bodies on the track. Your lane is the wide one in the middle, with a slice of the bro
+  bodies on the track. Lanes run up the screen; the across version is dropped. Your lane is the wide one in the middle, with a slice of the bro
   either side of you, so you can see who is pulling ahead without leaving the lane view.
   Screens 9 and 10 are the same view in two orientations; **A** (running up the screen) is
   the one to beat — it gives more track ahead of you and does not repeat the mini track.

@@ -44,6 +44,7 @@
     crown: '<svg width="30" height="24" viewBox="0 0 34 26" aria-hidden="true"><path d="M3 22 L3 7 L11 14 L17 4 L23 14 L31 7 L31 22 Z" fill="#F4AC36" stroke="#2E211E" stroke-width="3.2" stroke-linejoin="round"/></svg>',
     flag: '<svg width="22" height="24" viewBox="0 0 22 24" aria-hidden="true"><path d="M5 23 L5 2" stroke="#2E211E" stroke-width="3" stroke-linecap="round"/><path d="M5 3 h13 v10 H5z" fill="#fff" stroke="#2E211E" stroke-width="2.6"/><path d="M5 3h4.3v3.3H5zm8.7 0H18v3.3h-4.3zM9.3 6.3h4.4v3.4H9.3zM5 9.7h4.3V13H5zm8.7 0H18V13h-4.3z" fill="#2E211E"/></svg>',
     jump: svg('<path d="M4 19 h16"/><path d="M12 15 L12 5"/><path d="M7 10 L12 5 L17 10"/>'),
+    swerve: '<svg width="24" height="24" viewBox="0 0 26 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22 V14 a6 6 0 016-6 h6"/><path d="M15 4 L20 8 L15 12"/></svg>',
     mute: svg('<path d="M4 9 h4 l5-4 v14 l-5-4 H4z"/><path d="M17 9 l4 6M21 9 l-4 6"/>'),
     shoeL: svg('<path d="M4 17 h9 l5 3 H4z"/><path d="M6 17 V8"/>', 20),
     shoeR: svg('<path d="M20 17 h-9 l-5 3 h14z"/><path d="M18 17 V8"/>', 20),
@@ -298,62 +299,6 @@
   // ================================================================
   // 6. The Race — host settings
   // ================================================================
-  function raceSettings() {
-    return '<div class="screen room" style="padding-bottom:40px">' +
-      '<div class="room-head"><div><p class="hey">The Race</p><h1 class="h-title">Set it up</h1></div></div>' +
-      '<div class="room-settings">' +
-        '<section class="card">' +
-          '<div class="set-row stack"><span class="set-name">Track<span class="set-sub">Medium is about 50 seconds</span></span>' +
-            '<span class="seg">' + ['Short', 'Medium', 'Long'].map(function (n) {
-              return '<button class="' + (n === 'Medium' ? 'on' : '') + '">' + n + '</button>';
-            }).join('') + '</span></div>' +
-          '<div class="set-row stack"><span class="set-name">Races<span class="set-sub">Points add up over the series</span></span>' +
-            '<span class="seg">' + [1, 3, 5].map(function (n) {
-              return '<button class="' + (n === 3 ? 'on' : '') + '">' + n + '</button>';
-            }).join('') + '</span></div>' +
-        '</section>' +
-        '<section class="card">' +
-          '<div class="set-row"><span class="set-name">Sabotage<span class="set-sub">Off means a clean race \u2014 obstacles only</span></span>' +
-            '<button class="toggle on"><i></i></button></div>' +
-          '<div class="cat-wrap">' + ['\uD83C\uDF4C Banana', '\u2744\uFE0F Freeze', '\uD83C\uDF2B\uFE0F Fog', '\uD83D\uDD00 Mix-up', '\uD83C\uDFAD Fake block', '\u26A1 Lightning'].map(function (c) {
-            return '<span class="cat on" style="font-size:14px">' + c + '</span>';
-          }).join('') + '</div>' +
-        '</section>' +
-        '<section class="card dashed" style="padding:14px;text-align:center">Every bro gets the same obstacles, in the same places.</section>' +
-      '</div>' +
-      '<div style="height:10px"></div>' +
-      '<button class="cta big">To the start line</button>' +
-    '</div>';
-  }
-
-  // ================================================================
-  // 7. The Race — 3, 2, 1
-  // ================================================================
-  function raceCount() {
-    var head = band('race', 'The Race', [], pill('1 / 3') + '<button class="round-btn small" style="background:#fff">' + I.mute + '</button>');
-    var body = '<div class="count-big"><span class="num">3</span>' +
-      '<div class="display" style="font-size:22px">Get those thumbs ready</div>' +
-      '<div class="muted">Left, right, left \u2014 and jump the junk.</div></div>' +
-      miniTrack(['rom', 'danny', 'maya', 'tomer', 'noa', 'gil'].map(function (k) {
-        return { k: k, at: 2 };
-      }), null);
-    return screen('', head, body);
-  }
-
-  // ---------- the mini track, shared by every race screen ----------
-  function miniTrack(rows, target) {
-    return '<section class="track">' + rows.map(function (r, i) {
-      var p = P[r.k];
-      var me = p.me;
-      return '<div class="tlane' + (me ? ' me' : '') + (r.k === target ? ' target' : '') + '">' +
-        '<span class="pos">' + (i + 1) + '</span>' +
-        '<span class="tname">' + (me ? 'You' : p.name) + '</span>' +
-        '<span class="rail"><span class="runner" style="inset-inline-start:' + r.at + '%">' + face(p, 26) + '</span></span>' +
-        '<span class="flag">' + I.flag + '</span>' +
-      '</div>';
-    }).join('') + '</section>';
-  }
-
   // ================================================================
   // 8. The Race — running, sabotage charged
   // ================================================================
@@ -395,6 +340,12 @@
       '<circle cx="25" cy="25" r="10" fill="#6B5A54" stroke="#2E211E" stroke-width="2.4"/>' +
       '<circle cx="25" cy="25" r="4" fill="#3A3330"/>' +
       '<path d="M12 13 A18 18 0 0 1 31 6" fill="none" stroke="#fff" stroke-width="2.4" opacity=".22"/></svg>',
+    oil: '<svg width="80" height="46" viewBox="0 0 80 46" aria-hidden="true">' +
+      '<path d="M13 32 Q8 15 32 11 Q60 6 72 19 Q80 32 56 41 Q30 48 18 41 Q11 38 13 32Z" fill="#1C1412" opacity=".35"/>' +
+      '<path d="M10 28 Q5 11 29 7 Q57 2 69 15 Q77 28 53 37 Q27 44 15 37 Q8 34 10 28Z" fill="#241B18" stroke="#2E211E" stroke-width="3"/>' +
+      '<path d="M20 24 Q18 14 34 11 Q52 8 62 17" fill="none" stroke="#9C90EE" stroke-width="4" stroke-linecap="round" opacity=".7"/>' +
+      '<path d="M30 31 Q42 34 54 29" fill="none" stroke="#5CCBA6" stroke-width="3.4" stroke-linecap="round" opacity=".6"/>' +
+      '<ellipse cx="44" cy="21" rx="9" ry="4.5" fill="#fff" opacity=".2"/></svg>',
     banana: '<svg width="52" height="44" viewBox="0 0 52 44" aria-hidden="true">' +
       '<path d="M29 12 Q19 21 12 17 Q17 32 29 30 Q42 32 45 16 Q38 21 29 12Z" fill="#1C1412" opacity=".4"/>' +
       '<path d="M26 8 Q16 17 9 13 Q14 28 26 26 Q39 28 42 12 Q35 17 26 8Z" fill="#F4AC36" stroke="#2E211E" stroke-width="3.2" stroke-linejoin="round"/>' +
@@ -423,7 +374,7 @@
       [20, 50, 80].map(function (x) { return '<span class="tv-dash" style="' + across(x) + '"></span>'; }).join('') +
       [44, 56].map(function (x) { return '<span class="tv-rubber" style="' + across(x) + '"></span>'; }).join('');
 
-    var runner = function (p, pct, state) {
+    var runner = function (p, pct, state, lateral) {
       var big = !!p.me;
       var size = big ? 54 : 34;
       var sh = vertical
@@ -432,7 +383,8 @@
       var dust = vertical
         ? 'top:' + (size + 16) + 'px;inset-inline-start:50%;margin-inline-start:-21px'
         : 'top:' + (size - 22) + 'px;inset-inline-end:92%';
-      return '<span class="tv-runner' + (big ? ' me' : '') + (state ? ' ' + state : '') + '" style="' + at(pct) + '">' +
+      var side = lateral ? ';inset-inline-start:' + lateral + '%' : '';
+      return '<span class="tv-runner' + (big ? ' me' : '') + (state ? ' ' + state : '') + '" style="' + at(pct) + side + '">' +
         (state === 'jump' ? '<span class="tv-ring" style="width:' + (size + 18) + 'px;height:' + (size + 18) + 'px;top:-9px;inset-inline-start:-9px"></span>' : '') +
         '<span class="tv-dust" style="' + dust + '">' + DUST + '</span>' +
         '<span class="tv-shadow" style="' + sh + '"></span>' +
@@ -441,77 +393,155 @@
     };
 
     var lane = function (cls, inner) { return '<div class="tv-lane ' + cls + '">' + inner + '</div>'; };
-    var mine = runner(P.rom, opts.me || 26, opts.jump ? 'jump' : '') +
-      (opts.obst || []).map(function (o) {
-        return '<span class="tv-obst" style="' + at(o[1]) + '">' + OBST[o[0]] +
-          (o[2] ? '<span class="tv-cue">' + o[2] + '</span>' : '') + '</span>';
-      }).join('');
+    var obstacle = function (o) {
+      var mod = o[3] || '';
+      var cueCls = mod === 'fake' ? ' fake' : (mod.indexOf('open') === 0 ? ' swerve' : '');
+      return '<span class="tv-obst' + (mod ? ' ' + mod : '') + '" style="' + at(o[1]) + '">' + OBST[o[0]] +
+        (o[2] ? '<span class="tv-cue' + cueCls + '">' + o[2] + '</span>' : '') + '</span>';
+    };
+    var mine = runner(P.rom, opts.me || 26, opts.jump ? 'jump' : '', opts.meX) +
+      (opts.obst || []).map(obstacle).join('');
 
     return '<div class="topview ' + dir + '">' + road +
       (opts.finish ? '<span class="tv-finish" style="' + at(opts.finish) + '"></span>' : '') +
       '<span class="tv-meters">' + (opts.meters || '62 m left') + '</span>' +
-      lane('side a', runner(P.danny, opts.a || 44, opts.aState) +
-        (opts.aObst || []).map(function (o) { return '<span class="tv-obst" style="' + at(o[1]) + '">' + OBST[o[0]] + '</span>'; }).join('')) +
+      lane('side a', runner(P.danny, opts.a || 44, opts.aState) + (opts.aObst || []).map(obstacle).join('')) +
       lane('mine', mine) +
-      lane('side b', runner(P.maya, opts.b || 74, opts.bState) +
-        (opts.bObst || []).map(function (o) { return '<span class="tv-obst" style="' + at(o[1]) + '">' + OBST[o[0]] + '</span>'; }).join('')) +
+      lane('side b', runner(P.maya, opts.b || 74, opts.bState) + (opts.bObst || []).map(obstacle).join('')) +
       (opts.fog ? '<span class="tv-fog">\uD83C\uDF2B\uFE0F Can\u2019t see a thing \u2014 3s</span>' : '') +
     '</div>';
   }
-
-  function racePads(nextLeft, jumpNow) {
-    return '<div class="pads">' +
-      '<button class="pad run' + (nextLeft ? ' next' : '') + '">' + I.shoeL + 'Left' + (nextLeft ? '<small>next</small>' : '') + '</button>' +
-      '<button class="pad run' + (nextLeft ? '' : ' next') + '">' + I.shoeR + 'Right' + (nextLeft ? '' : '<small>next</small>') + '</button>' +
-      '<button class="pad jump' + (jumpNow ? ' now' : '') + '">' + I.jump + 'Jump' +
-        (jumpNow ? '<span class="perfect">PERFECT</span><span class="timing"><i style="width:62%"></i></span>' : '') +
-      '</button>' +
+  function raceSettings() {
+    var sabs = ['\uD83C\uDF4C Banana', '\u2744\uFE0F Freeze', '\uD83C\uDF2B\uFE0F Fog', '\uD83C\uDFAD Fake block', '\u26A1 Lightning'];
+    return '<div class="screen room" style="padding-bottom:40px">' +
+      '<div class="room-head"><div><p class="hey">The Race</p><h1 class="h-title">Set it up</h1></div></div>' +
+      '<div class="room-settings">' +
+        '<section class="card">' +
+          '<div class="set-row stack"><span class="set-name">Track<span class="set-sub">Medium is about 35 seconds</span></span>' +
+            '<span class="seg">' + [['Short', '25s'], ['Medium', '35s'], ['Long', '45s']].map(function (n) {
+              return '<button class="' + (n[0] === 'Medium' ? 'on' : '') + '">' + n[0] + '</button>';
+            }).join('') + '</span></div>' +
+          '<div class="set-row stack"><span class="set-name">Races<span class="set-sub">Points add up over the series</span></span>' +
+            '<span class="seg">' + [1, 3, 5].map(function (n) {
+              return '<button class="' + (n === 3 ? 'on' : '') + '">' + n + '</button>';
+            }).join('') + '</span></div>' +
+        '</section>' +
+        '<section class="card">' +
+          '<div class="set-row"><span class="set-name">Sabotage<span class="set-sub">Off means a clean race \u2014 hazards only</span></span>' +
+            '<button class="toggle on"><i></i></button></div>' +
+          '<div class="cat-wrap">' + sabs.map(function (c) {
+            return '<span class="cat on" style="font-size:14px">' + c + '</span>';
+          }).join('') + '</div>' +
+        '</section>' +
+        '<section class="card dashed" style="padding:14px;text-align:center">' +
+          'Same hazards for everyone, in the same places.<br>Up to <b>8 bros</b> in a race \u2014 the rest watch this one out.</section>' +
+      '</div>' +
+      '<div style="height:10px"></div>' +
+      '<button class="cta big">To the start line</button>' +
     '</div>';
   }
 
-  function raceRun(dir) {
-    var head = band('race', 'The Race', [], pill('1 / 3') + '<button class="round-btn small" style="background:#fff">' + I.mute + '</button>');
-    var rows = [
-      { k: 'maya', at: 78 }, { k: 'rom', at: 61 }, { k: 'danny', at: 55 },
-      { k: 'tomer', at: 40 }, { k: 'noa', at: 33 }, { k: 'gil', at: 18 }
-    ];
-    var sab = '<button class="sab ready"><span class="sab-fill" style="width:100%"></span>' +
-      '<span class="sab-icon">\uD83C\uDF4C</span>' +
-      '<span class="sab-text"><b class="sab-title">Banana \u2192 Maya</b>' +
-      '<span class="sab-sub">Tap a lane above to aim somewhere else</span></span>' +
-      '<span class="sab-stack"><i class="on"></i><i></i></span></button>';
-    var body = miniTrack(rows, 'maya') +
-      topView(dir, { me: 22, a: 42, b: 70, aState: 'trip', bState: 'jump',
-        obst: [['crate', 46, 'Jump!'], ['puddle', 72]],
-        aObst: [['tyre', 14], ['cone', 62]], bObst: [['rock', 90]] }) +
-      sab + racePads(false, true);
-    return screen('', head, body);
+  // ---------- standings: everyone, their progress, and one tap to aim ----------
+  function standings(rows, target) {
+    return '<section class="standings">' + rows.map(function (r, i) {
+      var p = P[r.k];
+      return '<button class="st' + (p.me ? ' me' : '') + (r.k === target ? ' target' : '') + '">' +
+        '<span class="pos">' + (i + 1) + '</span>' + face(p, 24) +
+        '<span class="nm">' + (p.me ? 'You' : p.name) + '</span>' +
+        '<span class="prog"><i style="width:' + r.at + '%"></i></span>' +
+        (r.k === target ? '<span class="aim">\u25C0</span>' : '') +
+      '</button>';
+    }).join('') + '</section>';
   }
+
+  // ---------- the pads: rhythm at the bottom, the two verbs above ----------
+  function racePads(opts) {
+    opts = opts || {};
+    var act = '<div class="pads">' +
+      '<button class="pad act jump' + (opts.jump ? ' now' : '') + '">' + I.jump + 'Jump' +
+        (opts.jump ? '<span class="perfect">PERFECT</span><span class="timing"><i style="width:58%"></i></span>' : '') + '</button>' +
+      '<button class="pad act swerve' + (opts.swerve ? ' now' : '') + '">' + I.swerve + 'Swerve' +
+        (opts.swerve ? '<span class="perfect">NOW</span><span class="timing"><i style="width:45%"></i></span>' : '') + '</button>' +
+    '</div>';
+    var run = '<div class="pads">' +
+      '<button class="pad foot run' + (opts.nextLeft ? ' next' : '') + '">' + I.shoeL + 'Left' + (opts.nextLeft ? '<small>next</small>' : '') + '</button>' +
+      '<button class="pad foot run' + (opts.nextLeft ? '' : ' next') + '">' + I.shoeR + 'Right' + (opts.nextLeft ? '' : '<small>next</small>') + '</button>' +
+    '</div>';
+    var pace = '<div class="pace-row"><b>Pace</b>' +
+      '<span class="pace"><i style="width:' + (opts.pace || 82) + '%"></i><span class="cap"></span></span>' +
+      '<span class="muted">' + (opts.paceNote || 'full \u2014 no faster') + '</span></div>';
+    return act + run + pace;
+  }
+
+  function raceHead() {
+    return band('race', 'The Race', [], pill('1 / 3') +
+      '<button class="round-btn small" style="background:#fff">' + I.mute + '</button>');
+  }
+  var FIELD = [
+    { k: 'maya', at: 78 }, { k: 'rom', at: 61 }, { k: 'danny', at: 55 },
+    { k: 'tomer', at: 40 }, { k: 'noa', at: 33 }, { k: 'gil', at: 18 }
+  ];
+  function sabButton(ready) {
+    return ready
+      ? '<button class="sab ready"><span class="sab-icon">\uD83C\uDF4C</span>' +
+        '<span class="sab-text"><b class="sab-title">Banana \u2192 Maya</b>' +
+        '<span class="sab-sub">Tap a bro above to aim somewhere else</span></span>' +
+        '<span class="sab-stack"><i class="on"></i><i></i></span></button>'
+      : '<button class="sab" disabled><span class="sab-fill" style="width:38%"></span>' +
+        '<span class="sab-icon" style="opacity:.4">' + I.bolt + '</span>' +
+        '<span class="sab-text"><b class="sab-title">Charging</b>' +
+        '<span class="sab-sub">Keep running. A clean jump fills it faster.</span></span>' +
+        '<span class="sab-stack"><i></i><i></i></span></button>';
+  }
+
+  // 1. something to jump
+  function raceJump() {
+    return screen('', raceHead(), standings(FIELD, 'maya') +
+      topView('v', { me: 22, a: 42, b: 70, bState: 'jump',
+        obst: [['crate', 46, 'Jump!'], ['tyre', 92]], aObst: [['rock', 20]] }) +
+      sabButton(true) + racePads({ jump: true, nextLeft: false, pace: 82 }));
+  }
+  // 2. something to swerve round
+  function raceSwerve() {
+    return screen('', raceHead(), standings(FIELD, 'maya') +
+      topView('v', { me: 20, meX: 8, a: 36, b: 62,
+        obst: [['puddle', 42, '\u2190 Swerve', 'open-l'], ['crate', 92]], bObst: [['oil', 24, '', 'open-r']] }) +
+      sabButton(true) + racePads({ swerve: true, nextLeft: true, pace: 82 }));
+  }
+  // 3. the fake block, with its tell
+  function raceFake() {
+    return screen('', raceHead(), standings(FIELD, 'danny') +
+      topView('v', { me: 22, a: 50, b: 66,
+        obst: [['crate', 48, 'see-through = fake', 'fake'], ['rock', 90]] }) +
+      sabButton(false) + racePads({ nextLeft: true, pace: 82 }));
+  }
+  // 4. somebody got you
   function raceHit() {
-    var head = band('race', 'The Race', [], pill('1 / 3') + '<button class="round-btn small" style="background:#fff">' + I.mute + '</button>');
     var rows = [
       { k: 'maya', at: 82 }, { k: 'danny', at: 66 }, { k: 'rom', at: 58 },
       { k: 'tomer', at: 44 }, { k: 'noa', at: 36 }, { k: 'gil', at: 22 }
     ];
     var lane = '<div style="position:relative;display:flex;flex:1">' +
       '<span class="hit-card">' + face(P.danny, 26) + 'Danny fogged you!</span>' +
-      topView('v', { me: 22, a: 48, b: 80, meters: '68 m left', fog: true, obst: [['rock', 58], ['banana', 40]] }) +
+      topView('v', { me: 22, a: 48, b: 80, meters: '68 m left', fog: true,
+        obst: [['rock', 58], ['banana', 40]] }) +
     '</div>';
-    var pads = racePads(true, false);
-    var sab = '<button class="sab" disabled><span class="sab-fill" style="width:38%"></span>' +
-      '<span class="sab-icon" style="opacity:.4">' + I.bolt + '</span>' +
-      '<span class="sab-text"><b class="sab-title">Charging</b>' +
-      '<span class="sab-sub">Keep running. A clean jump fills it faster.</span></span>' +
-      '<span class="sab-stack"><i></i><i></i></span></button>';
-    var body = miniTrack(rows, 'danny') + lane + sab + pads;
+    return screen('', raceHead(), standings(rows, 'danny') + lane +
+      sabButton(false) + racePads({ nextLeft: true, pace: 54, paceNote: 'slowed' }));
+  }
+
+  function raceCount() {
+    var head = raceHead();
+    var body = '<div class="count-big"><span class="num">3</span>' +
+      '<div class="display" style="font-size:22px">Find your rhythm</div>' +
+      '<div class="muted" style="text-align:center;max-width:280px">Left, right, left. Steady beats fast \u2014 the pace bar caps out either way.</div></div>' +
+      standings(FIELD.map(function (r) { return { k: r.k, at: 2 }; }), null);
     return screen('', head, body);
   }
 
-  // ================================================================
-  // 10. The Race — podium
-  // ================================================================
   function racePodium() {
-    var head = band('race', 'The Race', ['maya'], pill('1 / 3') + '<button class="round-btn small" style="background:#fff">' + I.mute + '</button>');
+    var head = band('race', 'The Race', ['maya'], pill('1 / 3') +
+      '<button class="round-btn small" style="background:#fff">' + I.mute + '</button>');
     var steps = [
       { k: 'danny', place: 2, h: 66, c: 'var(--cream-2)', pts: 5 },
       { k: 'maya', place: 1, h: 92, c: 'var(--orange)', pts: 7 },
@@ -536,16 +566,14 @@
       return '<div class="award"><span class="emoji">' + a[0] + '</span>' +
         '<span class="aw-text"><b class="aw-title">' + a[1] + '</b><span class="aw-sub">' + a[2] + '</span></span></div>';
     }).join('');
-    var body = '<h1 class="display h1">Maya takes it</h1>' +
-      '<div class="muted">Race 1 of 3 \u2014 points carry over.</div>' +
-      podium +
+    return screen('', head, '<h1 class="display h1">Maya takes it</h1>' +
+      '<div class="muted">Race 1 of 3 \u2014 points carry over.</div>' + podium +
       '<div class="col" style="gap:8px">' + rest + '</div>' +
       '<span class="set-name" style="font-size:15px">Prizes nobody asked for</span>' +
       '<div class="col" style="gap:8px">' + prizes + '</div>' +
       '<div class="grow"></div>' +
       '<button class="cta">Next race</button>' +
-      '<button class="cta ghost">Back to the games</button>';
-    return screen('', head, body);
+      '<button class="cta ghost">Back to the games</button>');
   }
 
   // ---------- lay the screens out ----------
@@ -556,11 +584,12 @@
     ['Most Likely To \u2014 locked in, waiting', 'Who is still out, and the reveal jumps the clock once everyone is in.', function () { return likelyVote(true); }],
     ['Most Likely To \u2014 the reveal', 'Columns climb over each bro, the winner gets the crown, voters show below.', likelyReveal],
     ['Most Likely To \u2014 titles of the night', 'The four titles from the spec, off the whole night\u2019s votes.', likelyTitles],
-    ['The Race \u2014 host sets it up', 'Track length, how many races, and sabotage on or off.', raceSettings],
-    ['The Race \u2014 3, 2, 1', 'Everyone starts together on the server\u2019s clock.', raceCount],
-    ['The Race \u2014 running (A: lanes run up)', 'Looking down at the track. Your lane is the wide one, with a slice of the bro either side. Finish is off the top.', function () { return raceRun('v'); }],
-    ['The Race \u2014 running (B: lanes run across)', 'The same view turned sideways, so the big lane matches the mini track above it.', function () { return raceRun('h'); }],
-    ['The Race \u2014 you just got hit', 'A one-second card names who did it. The pads never get covered.', raceHit],
+    ['The Race \u2014 host sets it up', 'Shorter races, three by default, five sabotages, capped at eight bros.', raceSettings],
+    ['The Race \u2014 3, 2, 1', 'The countdown now teaches the rhythm instead of \u201cmash it\u201d.', raceCount],
+    ['The Race \u2014 something to jump', 'Raised hazards mean jump. The pad shows the timing bar and the PERFECT window.', raceJump],
+    ['The Race \u2014 something to swerve', 'Flat, wide hazards leave a gap on one side. Swerve into it \u2014 the second verb.', raceSwerve],
+    ['The Race \u2014 the fake block', 'See-through with a dashed edge: that is the tell. Spot it and run straight through.', raceFake],
+    ['The Race \u2014 somebody got you', 'A one-second card names who did it. The pads never get covered.', raceHit],
     ['The Race \u2014 podium and prizes', 'Three steps, the rest below, and the three joke prizes. (Shown full length \u2014 on a phone you scroll to the prizes.)', racePodium, 'tall']
   ];
 

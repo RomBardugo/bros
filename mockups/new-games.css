@@ -80,21 +80,19 @@
  * The Race
  * ---------------------------------------------------------------- */
 
-/* Mini track: every lane, every bro, who you are aiming at */
-.track { background: #fff; border-radius: 22px; padding: 7px 10px; display: flex; flex-direction: column; gap: 2px; }
-.tlane { position: relative; display: flex; align-items: center; gap: 8px; height: 30px; border-radius: 99px; padding: 0 8px; }
-.tlane.me { background: var(--cream-2); }
-.tlane.target { box-shadow: inset 0 0 0 2.5px var(--ink); }
-.tlane .pos { flex: none; width: 18px; font-size: 13px; font-weight: 700; color: var(--muted); text-align: center; }
-.tlane.me .pos { color: var(--ink); }
-.rail { position: relative; flex: 1; height: 100%; min-width: 0; }
-.rail::before { content: ""; position: absolute; inset-inline: 0; top: 50%; border-top: 3px dotted rgba(46, 33, 30, .2); }
-.rail .runner { position: absolute; top: 50%; transform: translate(-50%, -50%); }
-[dir="rtl"] .rail .runner { transform: translate(50%, -50%); }
-.tlane .flag { flex: none; display: inline-flex; }
-.tlane .tname { flex: none; width: 44px; font-size: 11px; font-weight: 600; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tlane.me .tname { color: var(--ink); font-weight: 700; }
-.target-tag { display: inline-flex; align-items: center; gap: 5px; background: var(--ink); color: #fff; border-radius: 99px; padding: 3px 10px; font-size: 12px; font-weight: 600; }
+/* Standings: every bro, their progress, and one tap to aim at them.
+   Built as a grid so eight of them still fit above the track. */
+.standings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 8px; background: #fff; border-radius: 22px; padding: 9px 10px; }
+.st { display: flex; align-items: center; gap: 7px; border: 0; background: transparent; border-radius: 99px; padding: 2px 8px 2px 2px; text-align: start; color: inherit; font: inherit; min-width: 0; }
+.st .pos { flex: none; width: 14px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.st .nm { flex: none; max-width: 62px; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st .prog { flex: 1; min-width: 18px; height: 7px; border-radius: 99px; background: var(--cream-2); overflow: hidden; }
+.st .prog i { display: block; height: 100%; border-radius: 99px; background: var(--muted); }
+.st.me { background: var(--cream-2); }
+.st.me .pos, .st.me .nm { color: var(--ink); font-weight: 700; }
+.st.me .prog i { background: var(--coral); }
+.st.target { box-shadow: 0 0 0 2.5px var(--ink); }
+.st .aim { flex: none; font-size: 11px; }
 
 /* ------------------------------------------------------------------ *
  * The track, seen from above. Only profile pictures move on it.
@@ -147,11 +145,22 @@
 .tv-stars { position: absolute; top: -14px; inset-inline-start: 50%; margin-inline-start: -16px; font-size: 15px; z-index: 3; }
 
 .tv-obst { position: absolute; z-index: 2; display: block; line-height: 0; }
+/* a wide, flat hazard sits to one side and leaves a gap you can swerve into */
+/* open-l: the gap is on the left, so the hazard hugs the right edge */
+.topview.v .tv-obst.open-l { inset-inline-end: 0; inset-inline-start: auto; transform: none; }
+.topview.v .tv-obst.open-r { inset-inline-start: 0; transform: none; }
+.tv-obst.open-l svg, .tv-obst.open-r svg { width: 74px; height: auto; }
+.topview.v .tv-obst.open-l .tv-cue, .topview.v .tv-obst.open-r .tv-cue { inset-inline-start: 50%; }
+/* the fake block: see-through, with a dashed edge. That is the tell. */
+.tv-obst.fake svg { opacity: .5; }
+.tv-obst.fake::after { content: ""; position: absolute; inset: 2px; border: 2.5px dashed rgba(255, 255, 255, .75); border-radius: 10px; }
+.tv-cue.swerve { background: var(--blue); color: #fff; }
+.tv-cue.fake { background: #fff; }
 .topview.v .tv-lane.side .tv-obst { transform: translateX(-50%) scale(.74); }
 .topview.h .tv-lane.side .tv-obst { transform: translateY(-50%) scale(.74); }
 .tv-obst .tv-cue { position: absolute; line-height: 1.4; }
 .tv-cue { background: var(--orange); border: 2.5px solid var(--ink); border-radius: 99px; padding: 1px 9px; font-size: 11px; font-weight: 700; white-space: nowrap; }
-.tv-meters { position: absolute; top: 9px; left: 50%; transform: translateX(-50%); z-index: 5; background: var(--ink); color: #fff; border-radius: 99px; padding: 3px 11px; font-size: 13px; font-weight: 600; box-shadow: 0 2px 0 rgba(0, 0, 0, .3); }
+.tv-meters { position: absolute; top: 9px; inset-inline-start: 10px; z-index: 5; background: var(--ink); color: #fff; border-radius: 99px; padding: 3px 11px; font-size: 13px; font-weight: 600; box-shadow: 0 2px 0 rgba(0, 0, 0, .3); }
 .tv-fog { position: absolute; inset: 0; z-index: 6; background: rgba(191, 217, 247, .8); display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700; }
 .tv-finish { position: absolute; z-index: 1; background-color: #F6EFE6; background-image:
   linear-gradient(45deg, var(--ink) 25%, transparent 25%, transparent 75%, var(--ink) 75%),
@@ -194,15 +203,30 @@
 .topview.h .tv-obst .tv-cue { bottom: 100%; margin-bottom: 6px; inset-inline-start: 50%; margin-inline-start: -30px; width: 60px; text-align: center; padding: 1px 0; }
 .topview.h .tv-finish { top: 0; bottom: 0; width: 16px; }
 
+/* Pace: the cap is drawn on the bar, so you can see that faster taps buy nothing */
+.pace { position: relative; height: 12px; border-radius: 99px; background: #fff; overflow: hidden; }
+.pace i { display: block; height: 100%; border-radius: 99px; background: var(--mint); }
+.pace .cap { position: absolute; top: -3px; bottom: -3px; inset-inline-start: 82%; width: 3px; background: var(--ink); }
+.pace-row { display: flex; align-items: center; gap: 10px; }
+.pace-row .pace { flex: 1; }
+.pace-row b { font-size: 13px; font-weight: 700; white-space: nowrap; }
+.pace-row .muted { font-size: 12px; white-space: nowrap; }
+
 /* Controls */
 .pads { display: flex; gap: 10px; }
-.pad { flex: 1; min-height: 76px; border: 0; border-radius: 22px; background: #fff; color: var(--ink); font-family: var(--body); font-weight: 700; font-size: 17px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 6px; transition: transform .07s ease; }
+.pads + .pads { margin-top: 0; }
+.pad { position: relative; overflow: hidden; flex: 1; min-height: 76px; border: 0; border-radius: 22px; background: #fff; color: var(--ink); font-family: var(--body); font-weight: 700; font-size: 17px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 6px; transition: transform .07s ease; }
 .pad:active:not(:disabled) { transform: scale(.96); }
 .pad small { font-size: 11px; font-weight: 400; color: var(--muted); }
 .pad.run.next { background: var(--mint); }
-.pad.jump { flex: 1.25; background: var(--orange); }
+.pad.jump { flex: 1; background: var(--orange); }
+.pad.swerve { flex: 1; background: var(--blue); color: #fff; }
+.pad.swerve small { color: rgba(255, 255, 255, .75); }
+.pad.swerve.now { box-shadow: 0 0 0 3px var(--cream), 0 0 0 6px var(--ink); }
+.pad.act { min-height: 66px; font-size: 18px; }
+.pad.foot { min-height: 72px; }
+.pad:disabled { opacity: .5; }
 .pad.jump.now { box-shadow: 0 0 0 3px var(--cream), 0 0 0 6px var(--ink); }
-.pad.jump { position: relative; overflow: hidden; }
 .pad .timing { position: absolute; left: 0; right: 0; bottom: 0; height: 7px; background: rgba(46, 33, 30, .18); }
 .pad .timing i { display: block; height: 100%; background: var(--ink); }
 .pad .perfect { position: absolute; top: 5px; inset-inline-end: 7px; background: var(--ink); color: var(--orange); border-radius: 99px; font-size: 9px; font-weight: 700; letter-spacing: .5px; padding: 1px 6px; }
@@ -211,7 +235,7 @@
 
 /* The sabotage button and its meter */
 .sab { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 62px; border: 0; border-radius: 22px; background: #fff; padding: 8px 14px 8px 8px; text-align: start; color: inherit; font: inherit; overflow: hidden; }
-.sab .sab-fill { position: absolute; inset-inline-start: 0; top: 0; bottom: 0; background: var(--cream-2); }
+.sab .sab-fill { position: absolute; inset-inline-start: 0; top: 0; bottom: 0; background: rgba(242, 97, 76, .2); }
 .sab > * { position: relative; }
 .sab .sab-icon { flex: none; width: 46px; height: 46px; border-radius: 50%; background: #fff; display: flex; align-items: center; justify-content: center; font-size: 24px; }
 .sab .sab-text { flex: 1; min-width: 0; }
