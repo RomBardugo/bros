@@ -64,8 +64,18 @@
     charades: { name: 'Charades', color: 'var(--mint)', icon: 'clock' },
     hearts: { name: '3 of Hearts', color: 'var(--pink)', icon: 'heart' },
     whoami: { name: 'Guess Who', color: 'var(--blue)', icon: 'who' },
+    likely: { name: 'Most Likely To', color: 'var(--orange)', icon: 'vote' },
   };
-  const GAME_ORDER = ['imposter', 'charades', 'hearts', 'whoami'];
+  const GAME_ORDER = ['imposter', 'charades', 'hearts', 'whoami', 'likely'];
+  const LIKELY_ROUND_CHOICES = [5, 10, 15, 20];
+  const LIKELY_SECOND_CHOICES = [10, 15, 30];
+  const LIKELY_CATS = [
+    ['Mixed', 'A bit of everything'],
+    ['Friends', 'Nights out and group chats'],
+    ['Family', 'Holidays and the family table'],
+    ['Awkward', 'Moments you want to forget'],
+    ['Grown-up', 'Money, work and growing up'],
+  ];
   const SUIT = { H: '\u2665\uFE0E', D: '\u2666\uFE0E', C: '\u2663\uFE0E', S: '\u2660\uFE0E' };
 
   // ---------- local state ----------
@@ -92,6 +102,8 @@
     whoTab: 'all',
     noteQ: '',
     guess: '',
+    ask: '',
+    asking: false, // the host is typing their own question
     pile: null,
     help: null, // { game, step } while the how-to-play popup is open
     picking: false, // reopened "Pick your look" from the room
@@ -335,6 +347,7 @@
     hidden: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/><path d="M3 3l18 18"/>',
     ask: '<path d="M8.5 8.5a3.5 3.5 0 1 1 5 3.2c-1 .5-1.5 1.2-1.5 2.3v.5"/><circle cx="12" cy="18.5" r=".6"/><circle cx="12" cy="12" r="10"/>',
     done: '<circle cx="12" cy="12" r="10"/><path d="M7 12.5l3.5 3.5L17 9"/>',
+    crown: '<path d="M4 18h16M4 18l-1.2-9 5.2 4 4-7 4 7 5.2-4L20 18"/>',
   };
 
   // How-to-play steps for the "?" popup. Keep each step to a title and one or two short lines.
@@ -361,6 +374,12 @@
       { icon: 'hidden', title: 'Who are you?', text: 'Each player gets a secret person. You see everyone\u2019s except your own.' },
       { icon: 'ask', title: 'Ask out loud', text: 'Ask yes-or-no questions to work out who you are.' },
       { icon: 'done', title: 'Guess it', text: 'Think you know? Tap \u201cI figured it out!\u201d to check.' },
+    ],
+    likely: [
+      { icon: 'ask', title: 'One question', text: 'Everyone sees the same question: who\u2019s most likely to\u2026' },
+      { icon: 'vote', title: 'Vote in secret', text: 'Tap the bro who fits. Nobody sees your pick until the clock runs out.' },
+      { icon: 'score', title: 'The reveal', text: 'Votes pop up together. Most votes wins the title \u2014 a tie means you both get it.' },
+      { icon: 'crown', title: 'Titles of the night', text: 'After the last round, four titles go out from all the votes.' },
     ],
   };
   const DIR_ICONS = { back: 1, next: 1, prev: 1 };
@@ -573,6 +592,11 @@
       const cards = r.settings.deck === 'full' ? r.settings.decks * 51 + 1 : n;
       return { ok: true, hint: T('{bros} · {n} cards · {table}', { bros: plural(n, 'bro'), n: cards, table: r.settings.table === 'messy' ? T('messy pile') : T('rows') }) };
     }
+    if (r.game === 'likely') {
+      const need = 3 - n;
+      if (need > 0) return { ok: false, hint: T('Need {more} to start', { more: plural(need, 'more bro') }) };
+      return { ok: true, hint: T('{bros} \u00B7 {n} rounds \u00B7 {cat}', { bros: plural(n, 'bro'), n: r.settings.likelyRounds, cat: esc(T(r.settings.likelyCat)) }) };
+    }
     if (r.game === 'whoami') {
       if (n < 2) return { ok: false, hint: T('Need 1 more bro to start') };
       const missing = n - r.poolCount;
@@ -657,6 +681,35 @@
           : T('One card per bro, one is the 3 of hearts. Quick and wild.')) + '</div>' +
       '</section>';
     }
+    if (r.game === 'likely') {
+      const st = r.settings;
+      if (!host) {
+        return '<section class="card flat col" style="padding:12px 14px;gap:6px">' +
+          '<span class="set-name">' + T('Most Likely To') + '</span>' +
+          '<span class="set-sub">' + T('{n} rounds \u00B7 {cat} \u00B7 {s}s to vote', { n: st.likelyRounds, cat: esc(T(st.likelyCat)), s: st.likelySeconds }) + '</span>' +
+        '</section>';
+      }
+      const seg = (act, attr, opts, cur) => '<div class="seg">' + opts.map((o) =>
+        '<button class="' + (cur === o[0] ? 'on' : '') + '" data-act="' + act + '" data-' + attr + '="' + o[0] + '">' + o[1] + '</button>').join('') + '</div>';
+      const cat = LIKELY_CATS.find((c) => c[0] === st.likelyCat);
+      return '<section class="card flat col" style="padding:12px 14px;gap:12px">' +
+          '<div class="set-row stack"><span class="set-name">' + T('Rounds') + '<span class="set-sub">' + T('Questions for the whole night') + '</span></span>' +
+            seg('likelyRounds', 'rounds', LIKELY_ROUND_CHOICES.map((n) => [String(n), String(n)]), String(st.likelyRounds)) + '</div>' +
+          '<div class="set-row stack"><span class="set-name">' + T('Time to vote') + '<span class="set-sub">' + T('The reveal jumps in once everyone is in') + '</span></span>' +
+            seg('likelySeconds', 'seconds', LIKELY_SECOND_CHOICES.map((n) => [String(n), n + 's']), String(st.likelySeconds)) + '</div>' +
+        '</section>' +
+        '<section class="card flat col" style="padding:12px 14px;gap:8px">' +
+          '<span class="set-name">' + T('Questions') + '<span class="set-sub">' + (cat ? T(cat[1]) : '') + '</span></span>' +
+          '<div class="cat-wrap">' + LIKELY_CATS.map((c) =>
+            '<button class="cat' + (st.likelyCat === c[0] ? ' on' : '') + '" data-act="likelyCat" data-cat="' + esc(c[0]) + '">' + esc(T(c[0])) + '</button>').join('') + '</div>' +
+        '</section>' +
+        '<section class="card flat col" style="padding:12px 14px;gap:12px">' +
+          '<div class="set-row"><span class="set-name">' + T('Vote for yourself') + '<span class="set-sub">' + T('Let a bro pick their own name') + '</span></span>' +
+            '<button class="toggle' + (st.likelySelf ? ' on' : '') + '" data-act="likelySelf" role="switch" aria-checked="' + !!st.likelySelf + '" aria-label="' + T('Vote for yourself') + '"><i></i></button></div>' +
+          '<div class="set-row"><span class="set-name">' + T('Show who voted') + '<span class="set-sub">' + T('Names under each bro at the reveal') + '</span></span>' +
+            '<button class="toggle' + (st.likelyVoters ? ' on' : '') + '" data-act="likelyVoters" role="switch" aria-checked="' + !!st.likelyVoters + '" aria-label="' + T('Show who voted') + '"><i></i></button></div>' +
+        '</section>';
+    }
     if (r.game === 'whoami') {
       return peopleBox() +
         '<div class="row between card flat" style="padding:8px 14px;background:var(--yellow)"><span style="font-weight:900">' + T('People in the pool') + '</span><span class="display" style="font-size:28px">' + r.poolCount + '</span></div>';
@@ -687,9 +740,10 @@
     "imposter": "<svg aria-hidden=\"true\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 164 150\"><g transform=\"translate(7 4) scale(.915)\"><g transform=\"translate(34 80) rotate(-12)\"><rect x=\"-26\" y=\"-35\" width=\"52\" height=\"70\" rx=\"10\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.500\"/><g transform=\"translate(0 0) scale(0.62) rotate(0)\"><path d=\"M-22 -20 Q0 -32 22 -20 L0 34Z\" fill=\"#FFD24A\" stroke=\"#2E211E\" stroke-width=\"5\" stroke-linejoin=\"round\"/><path d=\"M-26 -20 Q0 -36 26 -20 L23 -10 Q0 -24 -23 -10Z\" fill=\"#D9822B\" stroke=\"#2E211E\" stroke-width=\"4.5\" stroke-linejoin=\"round\"/><circle cx=\"-5\" cy=\"-4\" r=\"5.5\" fill=\"#E8394A\"/><circle cx=\"8\" cy=\"-1\" r=\"4.5\" fill=\"#E8394A\"/><circle cx=\"0\" cy=\"13\" r=\"4.5\" fill=\"#E8394A\"/></g></g><g transform=\"translate(130 80) rotate(12)\"><rect x=\"-26\" y=\"-35\" width=\"52\" height=\"70\" rx=\"10\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.500\"/><g transform=\"translate(0 0) scale(0.62) rotate(0)\"><path d=\"M-22 -20 Q0 -32 22 -20 L0 34Z\" fill=\"#FFD24A\" stroke=\"#2E211E\" stroke-width=\"5\" stroke-linejoin=\"round\"/><path d=\"M-26 -20 Q0 -36 26 -20 L23 -10 Q0 -24 -23 -10Z\" fill=\"#D9822B\" stroke=\"#2E211E\" stroke-width=\"4.5\" stroke-linejoin=\"round\"/><circle cx=\"-5\" cy=\"-4\" r=\"5.5\" fill=\"#E8394A\"/><circle cx=\"8\" cy=\"-1\" r=\"4.5\" fill=\"#E8394A\"/><circle cx=\"0\" cy=\"13\" r=\"4.5\" fill=\"#E8394A\"/></g></g><g transform=\"translate(82 58) rotate(0)\"><rect x=\"-26\" y=\"-35\" width=\"52\" height=\"70\" rx=\"10\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.500\"/><g transform=\"translate(0 0) scale(0.62) rotate(0)\"><path d=\"M-22 -20 Q0 -32 22 -20 L0 34Z\" fill=\"#FFD24A\" stroke=\"#2E211E\" stroke-width=\"5\" stroke-linejoin=\"round\"/><path d=\"M-26 -20 Q0 -36 26 -20 L23 -10 Q0 -24 -23 -10Z\" fill=\"#D9822B\" stroke=\"#2E211E\" stroke-width=\"4.5\" stroke-linejoin=\"round\"/><circle cx=\"-5\" cy=\"-4\" r=\"5.5\" fill=\"#E8394A\"/><circle cx=\"8\" cy=\"-1\" r=\"4.5\" fill=\"#E8394A\"/><circle cx=\"0\" cy=\"13\" r=\"4.5\" fill=\"#E8394A\"/></g></g><g transform=\"translate(82 98) scale(1.02)\"><g transform=\"translate(0 0) rotate(-5)\"><rect x=\"-26\" y=\"-35\" width=\"52\" height=\"70\" rx=\"10\" fill=\"#F2614C\" stroke=\"#2E211E\" stroke-width=\"4.500\"/><text x=\"0\" y=\"17\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"50\" fill=\"#fff\">?</text></g></g></g></svg>",
     "charades": "<svg aria-hidden=\"true\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 164 150\"><path d=\"M52 16 H112 Q124 16 124 28 V48 Q124 60 112 60 H90 L80 72 L76 60 H52 Q40 60 40 48 V28 Q40 16 52 16Z\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.5\" stroke-linejoin=\"round\"/><text x=\"82\" y=\"49\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"31\" fill=\"#2E211E\">BLA</text><path d=\"M46 68L118 10\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"13\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M46 68L118 10\" fill=\"none\" stroke=\"#F2614C\" stroke-width=\"6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><g transform=\"translate(38 104) scale(1 1) rotate(-14)\"><path d=\"M-9 -4L-15 -25M-2 -8L-4 -31M6 -8L8 -29M13 -2L20 -20M-12 8L-25 -1\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"19\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><circle cx=\"1\" cy=\"6\" r=\"20\" fill=\"#2E211E\"/><path d=\"M-9 -4L-15 -25M-2 -8L-4 -31M6 -8L8 -29M13 -2L20 -20M-12 8L-25 -1\" fill=\"none\" stroke=\"#fff\" stroke-width=\"10.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><circle cx=\"1\" cy=\"6\" r=\"15.5\" fill=\"#fff\"/><path d=\"M-15 19 H17 V34 H-15Z\" fill=\"#F2614C\" stroke=\"#2E211E\" stroke-width=\"4.5\" stroke-linejoin=\"round\"/><path d=\"M-5 4v8M2 3v9M9 4v8\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /></g><g transform=\"translate(126 104) scale(-1 1) rotate(-14)\"><path d=\"M-9 -4L-15 -25M-2 -8L-4 -31M6 -8L8 -29M13 -2L20 -20M-12 8L-25 -1\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"19\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><circle cx=\"1\" cy=\"6\" r=\"20\" fill=\"#2E211E\"/><path d=\"M-9 -4L-15 -25M-2 -8L-4 -31M6 -8L8 -29M13 -2L20 -20M-12 8L-25 -1\" fill=\"none\" stroke=\"#fff\" stroke-width=\"10.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><circle cx=\"1\" cy=\"6\" r=\"15.5\" fill=\"#fff\"/><path d=\"M-15 19 H17 V34 H-15Z\" fill=\"#F2614C\" stroke=\"#2E211E\" stroke-width=\"4.5\" stroke-linejoin=\"round\"/><path d=\"M-5 4v8M2 3v9M9 4v8\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /></g><path d=\"M8 76L2 70M6 92H-1M156 76L162 70M158 92H165M82 94V84M70 98L64 91M94 98L100 91\" fill=\"none\" stroke=\"#fff\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /></svg>",
     "hearts": "<svg aria-hidden=\"true\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 164 150\"><g transform=\"translate(42 84) rotate(-24)\"><rect x=\"-26\" y=\"-35\" width=\"52\" height=\"70\" rx=\"10\" fill=\"#9C90EE\" stroke=\"#2E211E\" stroke-width=\"4.500\"/><rect x=\"-18\" y=\"-27\" width=\"36\" height=\"54\" rx=\"6\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"2.500\"/><path d=\"M0 14 C-22 -2 -17 -17 -8 -17 Q-2 -17 0 -10 Q2 -17 8 -17 C17 -17 22 -2 0 14Z\" transform=\"scale(.6)\" fill=\"#2E211E\"/></g><g transform=\"translate(122 84) rotate(24)\"><rect x=\"-26\" y=\"-35\" width=\"52\" height=\"70\" rx=\"10\" fill=\"#4A97E8\" stroke=\"#2E211E\" stroke-width=\"4.500\"/><rect x=\"-18\" y=\"-27\" width=\"36\" height=\"54\" rx=\"6\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"2.500\"/><path d=\"M0 14 C-22 -2 -17 -17 -8 -17 Q-2 -17 0 -10 Q2 -17 8 -17 C17 -17 22 -2 0 14Z\" transform=\"scale(.6)\" fill=\"#2E211E\"/></g><g transform=\"translate(82 74) scale(1.3)\"><g transform=\"translate(0 0) rotate(0)\"><rect x=\"-26\" y=\"-35\" width=\"52\" height=\"70\" rx=\"10\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.500\"/><text x=\"-15\" y=\"-15\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"18\" fill=\"#2E211E\">3</text><path d=\"M0 14 C-22 -2 -17 -17 -8 -17 Q-2 -17 0 -10 Q2 -17 8 -17 C17 -17 22 -2 0 14Z\" transform=\"translate(3 -20) scale(.52)\" fill=\"#E8394A\"/><path d=\"M0 14 C-22 -2 -17 -17 -8 -17 Q-2 -17 0 -10 Q2 -17 8 -17 C17 -17 22 -2 0 14Z\" transform=\"translate(3 1) scale(.52)\" fill=\"#E8394A\"/><path d=\"M0 14 C-22 -2 -17 -17 -8 -17 Q-2 -17 0 -10 Q2 -17 8 -17 C17 -17 22 -2 0 14Z\" transform=\"translate(3 22) scale(.52 -.52)\" fill=\"#E8394A\"/></g></g></svg>",
-    "whoami": "<svg aria-hidden=\"true\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 164 150\"><g transform=\"translate(82 78) rotate(-5)\"><rect x=\"-44\" y=\"-54\" width=\"88\" height=\"112\" rx=\"8\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.500\"/><rect x=\"-34\" y=\"-44\" width=\"68\" height=\"70\" rx=\"4\" fill=\"#FFD98A\" stroke=\"#2E211E\" stroke-width=\"3\"/><path d=\"M-28 25 C-28 6 -14 4 -9 2 C-22 -8 -20 -34 0 -34 C20 -34 22 -8 9 2 C14 4 28 6 28 25Z\" fill=\"#2E211E\"/><text x=\"0\" y=\"1\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"34\" fill=\"#fff\">?</text><path d=\"M-22 42H22\" fill=\"none\" stroke=\"#CDBFB4\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /></g><g transform=\"translate(86 22) rotate(-5)\"><rect x=\"-19\" y=\"-9\" width=\"38\" height=\"17\" fill=\"#F2614C\" stroke=\"#2E211E\" stroke-width=\"3.500\"/></g><g transform=\"rotate(-14 20 66)\"><text x=\"20\" y=\"66\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"36\" fill=\"#fff\">?</text></g><g transform=\"rotate(14 146 98)\"><text x=\"146\" y=\"98\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"42\" fill=\"#fff\">?</text></g></svg>"
+    "whoami": "<svg aria-hidden=\"true\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 164 150\"><g transform=\"translate(82 78) rotate(-5)\"><rect x=\"-44\" y=\"-54\" width=\"88\" height=\"112\" rx=\"8\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.500\"/><rect x=\"-34\" y=\"-44\" width=\"68\" height=\"70\" rx=\"4\" fill=\"#FFD98A\" stroke=\"#2E211E\" stroke-width=\"3\"/><path d=\"M-28 25 C-28 6 -14 4 -9 2 C-22 -8 -20 -34 0 -34 C20 -34 22 -8 9 2 C14 4 28 6 28 25Z\" fill=\"#2E211E\"/><text x=\"0\" y=\"1\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"34\" fill=\"#fff\">?</text><path d=\"M-22 42H22\" fill=\"none\" stroke=\"#CDBFB4\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /></g><g transform=\"translate(86 22) rotate(-5)\"><rect x=\"-19\" y=\"-9\" width=\"38\" height=\"17\" fill=\"#F2614C\" stroke=\"#2E211E\" stroke-width=\"3.500\"/></g><g transform=\"rotate(-14 20 66)\"><text x=\"20\" y=\"66\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"36\" fill=\"#fff\">?</text></g><g transform=\"rotate(14 146 98)\"><text x=\"146\" y=\"98\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"42\" fill=\"#fff\">?</text></g></svg>",
+    "likely": "<svg aria-hidden=\"true\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 164 150\"><g transform=\"rotate(-9 86 56)\"><rect x=\"58\" y=\"16\" width=\"56\" height=\"44\" rx=\"8\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.5\"/><path d=\"M70 38 l7 8 l16 -19\" fill=\"none\" stroke=\"#F2614C\" stroke-width=\"6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g><rect x=\"30\" y=\"64\" width=\"104\" height=\"66\" rx=\"14\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.5\"/><rect x=\"54\" y=\"76\" width=\"56\" height=\"11\" rx=\"5.5\" fill=\"#2E211E\"/><path d=\"M48 104 v14 M62 100 v18 M76 104 v14\" stroke=\"#2E211E\" stroke-width=\"4\" stroke-linecap=\"round\"/><path d=\"M96 112 l7 7 l14 -16\" fill=\"none\" stroke=\"#5CCBA6\" stroke-width=\"5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M14 42 L14 20 L26 30 L35 14 L44 30 L56 20 L56 42 Z\" fill=\"#F4AC36\" stroke=\"#2E211E\" stroke-width=\"4.5\" stroke-linejoin=\"round\"/></svg>"
   };
-  const GAME_LINES = { imposter: 'One of you is faking', charades: 'Act, no talking', hearts: 'Draw it and win', whoami: 'Who did you get?' };
+  const GAME_LINES = { imposter: 'One of you is faking', charades: 'Act, no talking', hearts: 'Draw it and win', whoami: 'Who did you get?', likely: 'Vote for a bro' };
 
   function roomPlayers() {
     const r = state.room;
@@ -1474,6 +1528,148 @@
         : '<div class="center muted">' + T('Guessing happens out loud. When everyone\u2019s figured out, you\u2019ll see who won.') + '</div>'));
   }
 
+
+  // ---------- Most Likely To ----------
+
+  function askCard(lk) {
+    const q = lk.question;
+    const cat = lk.custom ? T('Your question') : loc(q.category, q.categoryHe);
+    return '<div class="ask-card"><span class="ask-cat">' + T('Round {a} of {b}', { a: lk.round, b: lk.rounds }) + ' \u00B7 ' + esc(T(cat)) + '</span>' +
+      '<span class="ask-lead">' + T('Who\u2019s most likely to\u2026') + '</span>' +
+      '<span class="ask-text">' + esc(loc(q.text, q.textHe)) + '</span></div>';
+  }
+
+  function voteClock(lk) {
+    const left = secondsLeft(lk.endsAt);
+    const pct = Math.max(0, Math.min(100, Math.round(left / lk.seconds * 100)));
+    return '<div class="vclock' + (left <= 5 ? ' low' : '') + '"><span class="secs">' + T('{n}s', { n: left }) + '</span>' +
+      '<span class="vbar"><i style="width:' + pct + '%"></i></span></div>';
+  }
+
+  function likelyVote(lk) {
+    const r = state.room;
+    const mine = lk.myVote;
+    const locked = !!mine;
+    const out = r.players.filter((pl) => !lk.voted.includes(pl.id));
+    const tiles = '<div class="vgrid" role="radiogroup" aria-label="' + T('Who\u2019s most likely to\u2026') + '">' + r.players.map((pl) => {
+      const me = pl.id === state.me.id;
+      const blocked = me && !lk.allowSelf;
+      const on = mine === pl.id;
+      return '<button class="vt' + (on ? ' on' : '') + '" role="radio" aria-checked="' + on + '" data-act="likelyVote" data-id="' + esc(pl.id) + '"' + dis(blocked) + '>' +
+        face(pl, 46) + '<span class="vt-text"><b class="nm">' + (me ? T('You') : esc(pl.name)) + '</b>' +
+        '<small class="sub">' + (blocked ? T('not this round') : on ? T('your pick') : T('tap to pick')) + '</small></span></button>';
+    }).join('') + '</div>';
+    const foot = locked
+      ? '<div class="col center" style="gap:10px">' +
+          '<span class="lock-note">' + icon('check', 18, 3.4) + T('Locked in \u00B7 tap another to switch') + '</span>' +
+          (out.length ? '<div class="still-out">' + out.map((pl) =>
+            '<span class="so">' + face(pl, 22) + esc(pl.name) + '</span>').join('') + '</div>'
+            : '<div class="muted">' + T('That\u2019s everyone \u2014 here come the votes.') + '</div>') +
+        '</div>'
+      : '<div class="center muted">' + T('Nobody sees your pick until the clock runs out.') + '</div>';
+    return voteClock(lk) + tiles +
+      '<div class="small center">' + T('{a} of {b} in', { a: lk.votedCount, b: r.players.length }) + '</div>' +
+      '<div class="grow"></div>' + foot + likelyHostBar(lk);
+  }
+
+  function likelyHostBar(lk) {
+    if (!state.me.isHost) return '';
+    if (lk.step === 'vote') {
+      return '<div class="row" style="gap:8px">' +
+        '<button class="mini pop" style="flex:1" data-act="likelySkip">' + icon('shuffle', 16, 2.6) + T('Skip it') + '</button>' +
+        '<button class="mini pop" style="flex:1" data-act="askOpen">' + icon('edit', 16, 2.6) + T('Ask mine') + '</button>' +
+        (lk.votedCount ? '<button class="mini yellow pop" style="flex:1" data-act="likelyReveal">' + T('Reveal now') + '</button>' : '') +
+      '</div>';
+    }
+    return '';
+  }
+
+  function askBox() {
+    return '<section class="card flat col" style="padding:12px;gap:8px">' +
+      '<label for="ask" class="set-name">' + T('Who\u2019s most likely to\u2026') + '</label>' +
+      '<div class="row">' +
+        '<input id="ask" class="field" data-model="ask" data-enter="likelyAsk" value="' + esc(ui.ask) + '" maxlength="90" placeholder="' + T('e.g. fall asleep first tonight') + '" autocomplete="off">' +
+        '<button class="go pop" data-act="likelyAsk"' + dis(!ui.ask.trim()) + '>' + T('Ask') + '</button>' +
+      '</div>' +
+      '<button class="mini pop" style="align-self:start" data-act="askClose">' + T('Never mind') + '</button>' +
+    '</section>';
+  }
+
+  function likelyReveal(lk) {
+    const r = lk.result;
+    const top = r.tally.length ? r.tally[0].n : 0;
+    const byId = {};
+    for (const t of r.tally) byId[t.id] = t.n;
+    // Everyone who got a vote, biggest first; nobody with zero clutters the chart.
+    const cols = r.tally.map((t) => {
+      const pl = player(t.id);
+      const win = r.winners.includes(t.id);
+      const voters = r.votes ? Object.keys(r.votes).filter((v) => r.votes[v] === t.id) : [];
+      return '<div class="vcol' + (win ? ' win' : '') + '">' +
+        '<span class="vnum">' + t.n + '</span>' +
+        '<div class="stack"><span class="col" style="height:' + Math.max(8, Math.round(t.n / top * 100)) + 'px"></span></div>' +
+        '<span class="vface">' + face(pl, 40) + (win ? '<span class="vcrown">' + icon('crown', 30, 2.4) + '</span>' : '') + '</span>' +
+        '<span class="vname">' + esc(nameOf(t.id)) + '</span>' +
+        (r.votes ? '<span class="voted-by">' + voters.map((v) =>
+          '<span class="vb">' + face(player(v), 16) + esc(nameOf(v)) + '</span>').join('') + '</span>' : '') +
+      '</div>';
+    }).join('');
+    const who = r.winners.map((id) => esc(nameOf(id)));
+    const title = r.winners.length > 1
+      ? T('It\u2019s a tie: {names}', { names: who.join(' + ') })
+      : r.winners[0] === state.me.id
+        ? T('That\u2019s you!')
+        : T('{name} takes it', { name: who[0] || '' });
+    return '<div class="title-card"><span class="emoji">\uD83D\uDC51</span><b>' + title + '</b>' +
+        '<span class="who">' + T('{n} of {total} votes', { n: top, total: r.total }) + '</span></div>' +
+      '<div class="vchart">' + cols + '</div>' +
+      '<div class="grow"></div>' +
+      (state.me.isHost
+        ? '<button class="cta" data-act="likelyNext">' + (lk.round >= lk.rounds ? T('See the titles') : T('Next question')) + '</button>'
+        : waitingDots(T('Next one coming up\u2026')));
+  }
+
+  function likelyOver(lk) {
+    const t = lk.titles;
+    const award = (emoji, title, res, sub, gold) => {
+      const won = res.ids.length > 0;
+      return '<div class="award' + (gold && won ? ' gold' : '') + '"><span class="emoji">' + emoji + '</span>' +
+        '<span class="aw-text"><b class="aw-title">' + title + (won ? ' \u00B7 ' + res.ids.map((id) => esc(nameOf(id))).join(' + ') : '') + '</b>' +
+        '<span class="aw-sub">' + (won ? sub : T('nobody stood out tonight')) + '</span></span></div>';
+    };
+    const awards = [
+      award('\uD83C\uDFC6', T('Pick of the night'), t.pick, T('{votes} all night', { votes: plural(t.pick.n, 'vote') }), true),
+      award('\uD83D\uDC7B', T('The invisible one'), t.invisible, t.invisible.n ? T('only {votes}', { votes: plural(t.invisible.n, 'vote') }) : T('never got a single vote'), false),
+      award('\uD83E\uDD1D', T('The loyal one'), t.loyal, T('picked the same bro {times}', { times: plural(t.loyal.n, 'time') }), false),
+      award('\uD83D\uDE43', T('The odd one out'), t.odd, T('went against the room {times}', { times: plural(t.odd.n, 'time') }), false),
+    ].join('');
+    const scores = (lk.scores || []).map((row, i) =>
+      '<div class="vote-row"><span class="vr-pos">' + (i + 1) + '</span>' + face(player(row.id), 30) +
+      '<span class="vr-name">' + esc(nameOf(row.id)) + '</span>' +
+      '<span class="vr-n">' + plural(row.n, 'vote') + '</span></div>').join('');
+    return '<h1 class="display h1">' + T('Titles of the night') + '</h1>' +
+      '<div class="muted">' + T('From every vote across {n} rounds.', { n: lk.rounds }) + '</div>' +
+      '<div class="col" style="gap:8px">' + awards + '</div>' +
+      '<span class="set-name" style="font-size:15px">' + T('Votes collected') + '</span>' +
+      '<div class="col" style="gap:6px">' + scores + '</div>' +
+      '<div class="grow"></div>' +
+      (state.me.isHost
+        ? '<button class="cta" data-act="likelyAgain">' + T('Play again') + '</button><button class="cta ghost" data-act="toLobby">' + T('Back to the games') + '</button>'
+        : waitingDots(T('Waiting for the host\u2026')));
+  }
+
+  function likelyScreen() {
+    const lk = state.likely;
+    let body = '';
+    let who = [];
+    if (lk.step === 'vote') body = (ui.asking && state.me.isHost ? askBox() : '') + likelyVote(lk);
+    else if (lk.step === 'reveal') { body = likelyReveal(lk); who = lk.result.winners.slice(0, 3); }
+    else { body = likelyOver(lk); who = lk.titles.pick.ids.slice(0, 1); }
+    const head = gameBand('likely', T('Most Likely To'), who, muteButton());
+    const ask = lk.step === 'vote' && lk.question ? askCard(lk) : '';
+    return gameScreen('', head, ask + body);
+  }
+
   // ---------- render ----------
 
   function screenHtml() {
@@ -1485,6 +1681,7 @@
     if (stage === 'charades' && state.charades) return charadesScreen();
     if (stage === 'hearts' && state.hearts) return heartsScreen();
     if (stage === 'whoami' && state.whoami) return whoamiScreen();
+    if (stage === 'likely' && state.likely) return likelyScreen();
     if (ui.teamsOpen && state.me.isHost && state.room.game === 'charades') return teamsScreen();
     return lobbyScreen();
   }
@@ -1750,6 +1947,23 @@
     },
     setGame(el) { send('setGame', { game: el.dataset.game }); },
     imposters(el) { send('setImposters', { count: state.room.settings.imposters + Number(el.dataset.d) }); },
+    likelyRounds(el) { send('setLikelyRounds', { rounds: Number(el.dataset.rounds) }); },
+    likelySeconds(el) { send('setLikelySeconds', { seconds: Number(el.dataset.seconds) }); },
+    likelyCat(el) { send('setLikelyCat', { cat: el.dataset.cat }); },
+    likelySelf() { send('setLikelySelf', { on: !state.room.settings.likelySelf }); },
+    likelyVoters() { send('setLikelyVoters', { on: !state.room.settings.likelyVoters }); },
+    likelyVote(el) { send('likelyVote', { playerId: el.dataset.id }); },
+    likelySkip() { send('likelySkip'); },
+    likelyReveal() { send('likelyReveal'); },
+    likelyNext() { send('likelyNext'); },
+    likelyAgain() { send('likelyAgain'); },
+    askOpen() { ui.asking = true; render(); },
+    askClose() { ui.asking = false; ui.ask = ''; render(); },
+    async likelyAsk() {
+      const text = ui.ask.trim();
+      if (!text) return;
+      if (await send('likelyAsk', { text })) { ui.ask = ''; ui.asking = false; }
+    },
     seconds(el) { send('setTurnSeconds', { seconds: Number(el.dataset.s) }); },
     deck(el) { send('setDeck', { deck: el.dataset.deck }); },
     table(el) { send('setTable', { table: el.dataset.table }); },
@@ -2108,6 +2322,16 @@
       }
     } else if (im && im.step === 'talk' && im.timer.running) {
       active = true;
+    }
+    const lk = state.likely;
+    if (lk && lk.step === 'vote' && lk.endsAt) {
+      active = true;
+      const s = secondsLeft(lk.endsAt);
+      const key = 'lk' + s;
+      if (s > 0 && s <= 5 && lastSecond !== key) {
+        lastSecond = key;
+        Sound.play('tick');
+      }
     }
     if (active) render();
   }, 250);

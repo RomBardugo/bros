@@ -2,6 +2,7 @@
 
 const crypto = require('crypto');
 const { ALL_WORDS, CHARADES_WORDS } = require('./words');
+const { ALL_QUESTIONS, CATEGORIES } = require('./questions');
 const { CHARACTERS } = require('./characters');
 const CHARACTER_IDS = new Set(CHARACTERS.map((c) => c.id));
 
@@ -19,9 +20,14 @@ const TALK_PER_PLAYER_MS = 15000; // talk time is 15 seconds for every bro still
 const LANGS = ['en', 'he'];
 const COUNTDOWN_MS = 3000;
 const TURN_CHOICES = [30, 45, 60, 90];
+const LIKELY_ROUND_CHOICES = [5, 10, 15, 20];
+const LIKELY_SECOND_CHOICES = [10, 15, 30];
+const LIKELY_REVEAL_MS = 8000; // the reveal moves on by itself after this
+const LIKELY_CATS = ['Mixed'].concat(CATEGORIES);
+const MAX_QUESTION = 90;
 const IDLE_ROOM_MS = 6 * 60 * 60 * 1000;
 const CODE_CHARS = '0123456789';
-const GAMES = ['imposter', 'charades', 'hearts', 'whoami'];
+const GAMES = ['imposter', 'charades', 'hearts', 'whoami', 'likely'];
 const SUITS = ['H', 'D', 'C', 'S'];
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 
@@ -164,15 +170,19 @@ function createStore(opts = {}) {
       hostId: null,
       game: 'imposter',
       stage: 'lobby',
-      settings: { imposters: 1, teamCount: 2, turnSeconds: 60, deck: 'full', decks: 1, table: 'messy', lang: LANGS.includes(lang) ? lang : 'en' },
+      settings: { imposters: 1, teamCount: 2, turnSeconds: 60, deck: 'full', decks: 1, table: 'messy',
+        likelyRounds: 10, likelyCat: 'Mixed', likelySelf: false, likelyVoters: true, likelySeconds: 15,
+        lang: LANGS.includes(lang) ? lang : 'en' },
       players: [],
       imposter: null,
       imposterScore: { crew: 0, imposters: 0 },
       usedWordKeys: new Set(),
+      usedQuestionIds: new Set(),
       charades: null,
       hearts: null,
       heartsWins: {},
       whoami: null,
+      likely: null,
       timers: {},
       touchedAt: now(),
     };
@@ -294,6 +304,13 @@ function createStore(opts = {}) {
         const keep = current && current !== playerId ? he.order.indexOf(current) : -1;
         he.turn = keep >= 0 ? keep : he.turn % he.order.length;
       } else he.turn = 0;
+    }
+    const lk = room.likely;
+    if (lk) {
+      delete lk.votes[playerId];
+      for (const voter of Object.keys(lk.votes)) if (lk.votes[voter] === playerId) delete lk.votes[voter];
+      if (room.players.length < 3 && lk.step !== 'over') finishLikely(room);
+      else maybeRevealLikely(room);
     }
     const wa = room.whoami;
     if (wa) {
@@ -726,6 +743,186 @@ function createStore(opts = {}) {
     room.charades = null;
     room.hearts = null;
     room.whoami = null;
+    room.likely = null;
+  }
+
+  // ---------- Most Likely To ----------
+
+  // Questions never repeat in a room until the chosen pool runs dry.
+  function likelyPool(room) {
+    const cat = room.likely.cat;
+    const all = cat === 'Mixed' ? ALL_QUESTIONS : ALL_QUESTIONS.filter((q) => q.category === cat);
+    const fresh = all.filter((q) => !room.usedQuestionIds.has(q.id));
+    if (fresh.length) return fresh;
+    room.usedQuestionIds.clear(); // the pool ran dry: start it over rather than stop the game
+    return all;
+  }
+
+  function pickQuestion(room) {
+    const pool = likelyPool(room);
+    if (!pool.length) return null;
+    const q = pool[randInt(pool.length)];
+    room.usedQuestionIds.add(q.id);
+    return { id: q.id, text: q.text, textHe: q.textHe, category: q.category, categoryHe: q.categoryHe };
+  }
+
+  function startLikely(room) {
+    if (room.players.length < 3) throw new GameError('Most Likely To needs at least 3 bros');
+    stopAllTimers(room);
+    room.stage = 'likely';
+    room.likely = {
+      round: 0,
+      rounds: room.settings.likelyRounds,
+      seconds: room.settings.likelySeconds,
+      allowSelf: room.settings.likelySelf,
+      showVoters: room.settings.likelyVoters,
+      cat: LIKELY_CATS.includes(room.settings.likelyCat) ? room.settings.likelyCat : 'Mixed',
+      step: 'vote', // vote | reveal | over
+      q: null,
+      custom: false,
+      votes: {}, // voterId -> targetId, kept secret until the reveal
+      endsAt: null,
+      result: null, // { tally, winners, votes, skipped }
+      empty: 0, // rounds in a row that nobody voted in
+      got: {}, // playerId -> votes collected all night
+      gave: {}, // voterId -> { targetId: times } , for "the loyal one"
+      odd: {}, // voterId -> times they went against the crowd
+      cast: {}, // voterId -> votes cast all night
+      titles: null,
+      skipped: 0,
+    };
+    newLikelyRound(room);
+  }
+
+  function newLikelyRound(room) {
+    const lk = room.likely;
+    stopTimer(room, 'likely');
+    lk.round += 1;
+    lk.step = 'vote';
+    lk.votes = {};
+    lk.result = null;
+    lk.custom = false;
+    lk.q = pickQuestion(room);
+    startLikelyClock(room);
+  }
+
+  function startLikelyClock(room) {
+    const lk = room.likely;
+    lk.endsAt = now() + lk.seconds * 1000;
+    setTimer(room, 'likely', lk.seconds * 1000, () => revealLikely(room));
+  }
+
+  function canVoteFor(room, voterId, targetId) {
+    if (!room.players.some((p) => p.id === targetId)) return false;
+    return room.likely.allowSelf || voterId !== targetId;
+  }
+
+  // Everyone in is in: no reason to sit out the rest of the clock.
+  function maybeRevealLikely(room) {
+    const lk = room.likely;
+    if (!lk || lk.step !== 'vote') return;
+    if (room.players.every((p) => lk.votes[p.id])) revealLikely(room);
+  }
+
+  function revealLikely(room) {
+    const lk = room.likely;
+    if (!lk || lk.step !== 'vote') return;
+    stopTimer(room, 'likely');
+    const votes = {};
+    for (const voter of Object.keys(lk.votes)) {
+      if (room.players.some((p) => p.id === voter)) votes[voter] = lk.votes[voter];
+    }
+    const counts = new Map();
+    for (const target of Object.values(votes)) counts.set(target, (counts.get(target) || 0) + 1);
+
+    // Nobody voted: the round does not count, so run it again with a new question.
+    if (!counts.size) {
+      lk.skipped += 1;
+      lk.empty += 1;
+      if (lk.empty >= 3) { finishLikely(room); return; } // nobody is playing any more
+      lk.round -= 1;
+      newLikelyRound(room);
+      return;
+    }
+    lk.empty = 0;
+
+    const tally = Array.from(counts.entries())
+      .map(([id, n]) => ({ id, n }))
+      .sort((a, b) => b.n - a.n);
+    const top = tally[0].n;
+    const winners = tally.filter((t) => t.n === top).map((t) => t.id); // a tie gives everyone the title
+
+    for (const [id, n] of counts) lk.got[id] = (lk.got[id] || 0) + n;
+    for (const voter of Object.keys(votes)) {
+      const target = votes[voter];
+      lk.cast[voter] = (lk.cast[voter] || 0) + 1;
+      lk.gave[voter] = lk.gave[voter] || {};
+      lk.gave[voter][target] = (lk.gave[voter][target] || 0) + 1;
+      if (!winners.includes(target)) lk.odd[voter] = (lk.odd[voter] || 0) + 1;
+    }
+
+    lk.step = 'reveal';
+    lk.endsAt = now() + LIKELY_REVEAL_MS;
+    lk.result = { tally, winners, votes };
+    setTimer(room, 'likely', LIKELY_REVEAL_MS, () => nextLikely(room));
+  }
+
+  function nextLikely(room) {
+    const lk = room.likely;
+    if (!lk || lk.step !== 'reveal') return;
+    stopTimer(room, 'likely');
+    if (lk.round >= lk.rounds) finishLikely(room);
+    else newLikelyRound(room);
+  }
+
+  // Everyone tied for a title gets it.
+  function leaders(scores, ids, pick) {
+    let best = null;
+    const out = [];
+    for (const id of ids) {
+      const n = scores(id);
+      if (n == null) continue;
+      if (best === null || pick(n, best)) { best = n; out.length = 0; }
+      if (n === best) out.push(id);
+    }
+    return best === null ? { ids: [], n: 0 } : { ids: out, n: best };
+  }
+
+  function finishLikely(room) {
+    const lk = room.likely;
+    stopTimer(room, 'likely');
+    const ids = room.players.map((p) => p.id);
+    const loyalty = (id) => {
+      const given = lk.gave[id];
+      if (!given) return null;
+      let top = 0;
+      let to = null;
+      for (const target of Object.keys(given)) if (given[target] > top) { top = given[target]; to = target; }
+      return to ? top : null;
+    };
+    // A title the whole room ties for says nothing, so it goes to nobody.
+    const standOut = (res, least) => (res.ids.length >= ids.length || (least != null && res.n < least) ? { ids: [], n: res.n } : res);
+    const loyal = standOut(leaders(loyalty, ids, (n, best) => n > best), 2);
+    lk.titles = {
+      pick: standOut(leaders((id) => lk.got[id] || 0, ids, (n, best) => n > best), 1),
+      invisible: standOut(leaders((id) => lk.got[id] || 0, ids, (n, best) => n < best)),
+      loyal: Object.assign(loyal, {
+        to: loyal.ids.map((id) => {
+          const given = lk.gave[id] || {};
+          return Object.keys(given).sort((a, b) => given[b] - given[a])[0] || null;
+        }),
+      }),
+      odd: standOut(leaders((id) => lk.odd[id] || 0, ids, (n, best) => n > best), 1),
+    };
+    lk.step = 'over';
+    lk.endsAt = null;
+  }
+
+  function requireLikely(room, steps) {
+    const lk = room.likely;
+    if (room.stage !== 'likely' || !lk) throw new GameError('No Most Likely To game is running');
+    if (steps && !steps.includes(lk.step)) throw new GameError('Not now');
+    return lk;
   }
 
   // ---------- actions ----------
@@ -759,6 +956,29 @@ function createStore(opts = {}) {
       room.settings.decks = clampInt(a.count, 1, 4, 1);
     } },
     // The room's language is picked when it's created and stays locked after (Rom, 2026-12-20).
+    setLikelyRounds: { host: true, fn(room, me, a) {
+      if (room.stage !== 'lobby') throw new GameError('Change this in the lobby');
+      if (!LIKELY_ROUND_CHOICES.includes(Number(a.rounds))) throw new GameError('Pick 5, 10, 15 or 20 rounds');
+      room.settings.likelyRounds = Number(a.rounds);
+    } },
+    setLikelyCat: { host: true, fn(room, me, a) {
+      if (room.stage !== 'lobby') throw new GameError('Change this in the lobby');
+      if (!LIKELY_CATS.includes(a.cat)) throw new GameError('Unknown category');
+      room.settings.likelyCat = a.cat;
+    } },
+    setLikelySeconds: { host: true, fn(room, me, a) {
+      if (room.stage !== 'lobby') throw new GameError('Change this in the lobby');
+      if (!LIKELY_SECOND_CHOICES.includes(Number(a.seconds))) throw new GameError('Pick 10, 15 or 30 seconds');
+      room.settings.likelySeconds = Number(a.seconds);
+    } },
+    setLikelySelf: { host: true, fn(room, me, a) {
+      if (room.stage !== 'lobby') throw new GameError('Change this in the lobby');
+      room.settings.likelySelf = !!a.on;
+    } },
+    setLikelyVoters: { host: true, fn(room, me, a) {
+      if (room.stage !== 'lobby') throw new GameError('Change this in the lobby');
+      room.settings.likelyVoters = !!a.on;
+    } },
     setLang: { host: true, fn() {
       throw new GameError('The language is set when the room is made');
     } },
@@ -831,6 +1051,7 @@ function createStore(opts = {}) {
       if (room.game === 'imposter') newImposterRound(room);
       else if (room.game === 'charades') startCharades(room);
       else if (room.game === 'hearts') startHearts(room);
+      else if (room.game === 'likely') startLikely(room);
       else startWhoami(room);
     } },
     toLobby: { host: true, fn(room) {
@@ -911,6 +1132,48 @@ function createStore(opts = {}) {
     newRound: { host: true, fn(room) {
       requireImposter(room, ['over']);
       newImposterRound(room);
+    } },
+
+    // most likely to
+    likelyVote: { fn(room, me, a) {
+      const lk = requireLikely(room, ['vote']);
+      if (!canVoteFor(room, me.id, a.playerId)) {
+        throw new GameError(lk.allowSelf ? 'Vote for a bro in the room' : 'Voting for yourself is off this round');
+      }
+      lk.votes[me.id] = a.playerId;
+      maybeRevealLikely(room);
+    } },
+    likelySkip: { host: true, fn(room) {
+      const lk = requireLikely(room, ['vote']);
+      lk.votes = {};
+      lk.custom = false;
+      lk.q = pickQuestion(room);
+      startLikelyClock(room);
+    } },
+    likelyAsk: { host: true, fn(room, me, a) {
+      const lk = requireLikely(room, ['vote']);
+      const text = cleanText(a.text, MAX_QUESTION);
+      if (!text) throw new GameError('Type your question first');
+      lk.votes = {};
+      lk.custom = true;
+      lk.q = { id: 'custom-' + lk.round, text, textHe: text, category: 'Yours', categoryHe: '\u05E9\u05DC\u05DA' };
+      startLikelyClock(room);
+    } },
+    likelyReveal: { host: true, fn(room) {
+      requireLikely(room, ['vote']);
+      revealLikely(room);
+    } },
+    likelyNext: { host: true, fn(room) {
+      requireLikely(room, ['reveal']);
+      nextLikely(room);
+    } },
+    likelyEnd: { host: true, fn(room) {
+      requireLikely(room, ['vote', 'reveal']);
+      finishLikely(room);
+    } },
+    likelyAgain: { host: true, fn(room) {
+      requireLikely(room, ['over']);
+      startLikely(room);
     } },
 
     // charades
@@ -1144,6 +1407,7 @@ function createStore(opts = {}) {
       charades: null,
       hearts: null,
       whoami: null,
+      likely: null,
     };
 
     const im = room.imposter;
@@ -1266,6 +1530,40 @@ function createStore(opts = {}) {
           ? solved.concat(playingIds.filter((id) => !solved.includes(id))).map((id, i) => ({
             playerId: id, place: solved.includes(id) ? i + 1 : null, person: entryView(byId.get(wa.assign[id])),
           }))
+          : null,
+      };
+    }
+
+    const lk = room.likely;
+    if (room.stage === 'likely' && lk) {
+      const voted = Object.keys(lk.votes).filter((id) => exists.has(id));
+      out.likely = {
+        round: lk.round,
+        rounds: lk.rounds,
+        step: lk.step,
+        seconds: lk.seconds,
+        endsAt: lk.endsAt,
+        allowSelf: lk.allowSelf,
+        showVoters: lk.showVoters,
+        custom: lk.custom,
+        question: lk.q ? { text: lk.q.text, textHe: lk.q.textHe, category: lk.q.category, categoryHe: lk.q.categoryHe } : null,
+        myVote: lk.votes[me.id] || null,
+        votedCount: voted.length,
+        // Who has locked in is public. Who they picked is not, until the reveal.
+        voted: lk.step === 'vote' ? voted : [],
+        result: lk.step === 'reveal' && lk.result
+          ? {
+            tally: lk.result.tally.filter((t) => exists.has(t.id)),
+            winners: lk.result.winners.filter((id) => exists.has(id)),
+            votes: lk.showVoters ? { ...lk.result.votes } : null,
+            total: Object.keys(lk.result.votes).length,
+          }
+          : null,
+        titles: lk.step === 'over' && lk.titles
+          ? { pick: { ...lk.titles.pick }, invisible: { ...lk.titles.invisible }, loyal: { ...lk.titles.loyal }, odd: { ...lk.titles.odd } }
+          : null,
+        scores: lk.step === 'over'
+          ? room.players.map((p) => ({ id: p.id, n: lk.got[p.id] || 0 })).sort((a, b) => b.n - a.n)
           : null,
       };
     }

@@ -7,6 +7,7 @@ Notes for Claude (and anyone else) working on **Bros**, a site for live party ga
 - **Live:** https://bros-tyel.onrender.com (Render free plan, one instance).
 - **Deploys are manual.** Pushing to `main` does NOT deploy by itself, because the Render service was created from the public repo URL and has no GitHub webhook. After a push, the owner opens Render and runs **Manual Deploy → Deploy latest commit**. So treat a push to `main` as "going live" and only push there when the owner approves.
 - **Done and live:** the new coral/cream design with 21 player characters, all four games restyled, the yellow "?" how-to-play popup, English and Hebrew, and the latest Imposter changes (see below).
+- **Built, not yet deployed** (branch `claude/new-games-screens`): **Most Likely To**, the fifth game. Screens for a sixth, **The Race**, are mocked up in `mockups/` and waiting on the owner.
 - **Open items:**
   - A *Scores* screen exists in the design (points per player across the night). The app has no scoring for it yet, so the owner needs to decide the rules first.
   - Guess Who is styled as a draft and waits for the owner's feedback.
@@ -23,6 +24,7 @@ Plain Node.js (18+) with **no dependencies** and no build step. The layout is fl
 | `app.js` | The whole client in one file. Screens are HTML strings, applied by a small DOM morph patcher. Clicks go through `data-act="name"` → `actions[name]`, and inputs bind with `data-model`. `GAMES` and `RULES` (the "?" popup steps) live here. |
 | `i18n.js` | Hebrew strings keyed by the English text (`I18N.HE`), plus `PATTERNS` for translating server error messages. |
 | `words.js` | Word pools as `[English, Hebrew]` pairs: `WORD_BANK` (Imposter, about 280 words in 14 categories) and `CHARADES_WORDS` (about 200). Duplicates in `CHARADES_WORDS` are removed when the file loads. |
+| `questions.js` | Most Likely To: 130 questions as `[English, Hebrew]` pairs in four categories (Friends, Family, Awkward, Grown-up). Server-side only, like `words.js`. Each gets a stable `id` so a room never repeats one. |
 | `characters.js` | The 21 characters (id, name, colors). Shared by the server and the client (UMD). The art is in `characters/*.svg`. |
 | `art/` | Game card art. |
 | `styles.css` | All styles. The new-design blocks are at the end of the file. |
@@ -59,6 +61,13 @@ Rooms live in memory, so run **one instance**. A restart closes every open room.
   - On the messy pile, only the current player can drag cards, and the drags show on every phone.
   - The winning card is highlighted.
 - **Guess Who** (id `whoami`): works with 2 players or more. Nobody is ever given a person they added themselves.
+- **Most Likely To** (id `likely`): needs 3 bros.
+  - Votes are **secret until the reveal**. `view()` sends `voted` (who has locked in) during the vote and the picks only once the step is `reveal`, so a phone cannot see them early.
+  - The reveal fires as soon as everyone is in, or when the clock runs out.
+  - A tie gives the title to everyone tied. A round nobody voted in does not count and is re-run with a new question; after **three silent rounds in a row the game ends**, so an abandoned room stops rescheduling its clock.
+  - Used question ids live on the room (`room.usedQuestionIds`), like `usedWordKeys`, so a rematch in the same room does not repeat questions.
+  - A title the whole room ties for goes to nobody; "the loyal one" also needs at least 2 votes for the same bro.
+  - The host can skip a question, type their own, reveal early or end the night.
 
 ## Run and test locally
 
@@ -67,7 +76,13 @@ npm start            # http://localhost:3000
 PORT=3123 npm start
 ```
 
-There is no automated test suite in the repo. To test, drive several phone-sized browser pages against a local server with Playwright: create a room, have 3 more pages join, then play each game in English and Hebrew and watch for page errors.
+`node test-likely.js` checks the Most Likely To rules against `rooms.js` with a faked
+clock (29 checks, no dependencies, no runner). Nothing else has automated tests.
+
+For everything else, drive several phone-sized browser pages against a local server with
+Playwright: create a room, have 3 more pages join, then play each game in English and
+Hebrew and watch for page errors. Each phone needs **its own browser context** — the
+session lives in `localStorage`, so pages sharing a context share a player.
 
 ## Git
 
