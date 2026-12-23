@@ -10,7 +10,7 @@ Games:
 
 Everyone joins with a name, then picks a character on "Pick your look" (21 characters in `characters.js`, pictures in `characters/`). Each character can belong to only one player in a room: the server checks it, so two phones tapping the same one at once can't both get it, and it frees up again when that player leaves. A character is always shown together with the player's name, and your own name sits in a coral pill.
 
-The host picks the language for the whole room: English (default) or Hebrew, with the small US / Israel flags when creating the room and in the lobby. Everyone in the room follows it, and Hebrew gets a right-to-left layout. Every Hebrew string lives in `i18n.js`, keyed by the English text; new text in `app.js` goes through `T('...')` and needs a Hebrew line there.
+The host picks the language for the whole room: English (default) or Hebrew, with the small US / Israel flags when creating the room. It is locked once the room exists. Everyone in the room follows it, and Hebrew gets a right-to-left layout. Every Hebrew string lives in `i18n.js`, keyed by the English text; new text in `app.js` goes through `T('...')` and needs a Hebrew line there.
 
 Every game has a yellow "?" button (in the lobby and at the top of the game) that opens a short step-by-step "How to play" popup. The steps live in `RULES` in `app.js`.
 
@@ -21,7 +21,6 @@ Needs Node.js 18 or newer. There are no dependencies to install.
 ```bash
 npm start            # http://localhost:3000
 PORT=8080 npm start  # any port
-npm test             # game rules + a full night of all four games over HTTP
 ```
 
 To play on phones on the same Wi-Fi, open `http://<your-computer's-IP>:3000` on each phone.
