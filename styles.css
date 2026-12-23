@@ -850,7 +850,3 @@ button.gc:active { transform: scale(.97); }
 .vote-row .vr-pos { flex: none; width: 16px; font-size: 13px; font-weight: 700; color: var(--muted); }
 .vote-row .vr-name { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vote-row .vr-n { flex: none; font-size: 13px; font-weight: 700; color: var(--muted); }
-
-/* An odd number of games: the last card takes the full width instead of leaving a gap */
-.game-cards .gc-slot:last-child:nth-child(odd) { grid-column: span 2; }
-.game-cards .gc-slot:last-child:nth-child(odd) .gc-art { height: 128px; }

@@ -360,7 +360,7 @@
     ],
     charades: [
       { icon: 'hat', title: 'Fill the hat', text: 'Everyone adds a few secret words. Your team gets the other teams\u2019 words.' },
-      { icon: 'team', title: 'Make teams', text: 'The host splits you into teams. Actors take turns by themselves.' },
+      { icon: 'team', title: 'Make teams', text: 'The host splits you into teams. The turn passes from bro to bro on its own.' },
       { icon: 'hand', title: 'Act it out', text: 'Only the actor sees the word. No talking! Your team shouts guesses.' },
       { icon: 'score', title: 'Score points', text: 'Got it = +1. Skip = \u22121. The team with the most points wins.' },
     ],
@@ -378,7 +378,7 @@
     likely: [
       { icon: 'ask', title: 'One question', text: 'Everyone sees the same question: who\u2019s most likely to\u2026' },
       { icon: 'vote', title: 'Vote in secret', text: 'Tap the bro who fits. Nobody sees your pick until the clock runs out.' },
-      { icon: 'score', title: 'The reveal', text: 'Votes pop up together. Most votes wins the title \u2014 a tie means you both get it.' },
+      { icon: 'score', title: 'The reveal', text: 'Votes pop up together. Most votes wins the title \u2014 a tie means everyone tied gets it.' },
       { icon: 'crown', title: 'Titles of the night', text: 'After the last round, four titles go out from all the votes.' },
     ],
   };
