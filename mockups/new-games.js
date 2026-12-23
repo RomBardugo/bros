@@ -357,28 +357,104 @@
   // ================================================================
   // 8. The Race — running, sabotage charged
   // ================================================================
+  var OBST = {
+    crate: '<svg width="60" height="60" viewBox="0 0 60 60" aria-hidden="true">' +
+      '<rect x="9" y="12" width="46" height="46" rx="6" fill="#1C1412" opacity=".45"/>' +
+      '<rect x="5" y="5" width="46" height="46" rx="6" fill="#C98B4B" stroke="#2E211E" stroke-width="3.2"/>' +
+      '<path d="M5 20.5h46M5 36h46" stroke="#A3692E" stroke-width="2.6"/>' +
+      '<path d="M11 5v46M45 5v46" stroke="#A3692E" stroke-width="2" opacity=".45"/>' +
+      '<path d="M15 9v8M35 24v8M23 40v8" stroke="#8C5522" stroke-width="1.8" stroke-linecap="round" opacity=".7"/>' +
+      '<g stroke="#6B5A54" stroke-width="4" fill="none" stroke-linecap="round">' +
+        '<path d="M5 14V11a6 6 0 016-6h3"/><path d="M51 14V11a6 6 0 00-6-6h-3"/>' +
+        '<path d="M5 42v3a6 6 0 006 6h3"/><path d="M51 42v3a6 6 0 01-6 6h-3"/></g>' +
+      '<path d="M11 9h28" stroke="#fff" stroke-width="2.4" opacity=".3" stroke-linecap="round"/></svg>',
+    puddle: '<svg width="76" height="50" viewBox="0 0 76 50" aria-hidden="true">' +
+      '<path d="M13 34 Q9 17 31 13 Q57 7 69 19 Q79 31 59 43 Q33 52 19 44 Q11 40 13 34Z" fill="#1C1412" opacity=".35"/>' +
+      '<path d="M10 30 Q6 13 28 9 Q54 3 66 15 Q76 27 56 39 Q30 48 16 40 Q8 36 10 30Z" fill="#2F6FB8" stroke="#2E211E" stroke-width="3"/>' +
+      '<path d="M17 28 Q15 17 31 14 Q50 10 60 19" fill="none" stroke="#6FB1EE" stroke-width="4.5" stroke-linecap="round"/>' +
+      '<ellipse cx="41" cy="26" rx="14" ry="7" fill="none" stroke="#fff" stroke-width="2" opacity=".4"/>' +
+      '<ellipse cx="41" cy="26" rx="7" ry="3.4" fill="none" stroke="#fff" stroke-width="2" opacity=".6"/>' +
+      '<path d="M22 36 Q31 39 41 38" fill="none" stroke="#fff" stroke-width="2.4" opacity=".35" stroke-linecap="round"/></svg>',
+    rock: '<svg width="62" height="54" viewBox="0 0 62 54" aria-hidden="true">' +
+      '<path d="M12 38 Q7 22 21 14 Q36 5 49 15 Q61 26 51 41 Q39 53 23 49 Q13 46 12 38Z" fill="#1C1412" opacity=".4"/>' +
+      '<path d="M9 34 Q4 18 18 10 Q33 1 46 11 Q58 22 48 37 Q36 49 20 45 Q10 42 9 34Z" fill="#8E99A6" stroke="#2E211E" stroke-width="3.2"/>' +
+      '<path d="M9 34 L24 20 L33 31 L21 45 Q10 42 9 34Z" fill="#6C7785"/>' +
+      '<path d="M24 20 L38 12 L47 23 L33 31Z" fill="#B9C6D6"/>' +
+      '<path d="M24 20 L33 31 L47 23M33 31 L21 45" fill="none" stroke="#2E211E" stroke-width="2.2" stroke-linejoin="round"/></svg>',
+    cone: '<svg width="54" height="54" viewBox="0 0 54 54" aria-hidden="true">' +
+      '<rect x="9" y="11" width="41" height="41" rx="8" fill="#1C1412" opacity=".42"/>' +
+      '<rect x="4" y="4" width="41" height="41" rx="8" fill="#C4472A" stroke="#2E211E" stroke-width="3"/>' +
+      '<circle cx="24.5" cy="24.5" r="15" fill="#F2614C" stroke="#2E211E" stroke-width="2.4"/>' +
+      '<circle cx="24.5" cy="24.5" r="10" fill="#F6EFE6" stroke="#2E211E" stroke-width="2.2"/>' +
+      '<circle cx="24.5" cy="24.5" r="4.6" fill="#F2614C" stroke="#2E211E" stroke-width="2"/></svg>',
+    tyre: '<svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true">' +
+      '<circle cx="29" cy="30" r="21" fill="#1C1412" opacity=".42"/>' +
+      '<circle cx="25" cy="25" r="21" fill="#3A3330" stroke="#2E211E" stroke-width="3"/>' +
+      '<g stroke="#17110F" stroke-width="3.4" stroke-linecap="round">' +
+        '<path d="M37 25h7M33.5 33.5l4.9 4.9M25 37v7M16.5 33.5l-4.9 4.9M13 25H6M16.5 16.5l-4.9-4.9M25 13V6M33.5 16.5l4.9-4.9"/></g>' +
+      '<circle cx="25" cy="25" r="10" fill="#6B5A54" stroke="#2E211E" stroke-width="2.4"/>' +
+      '<circle cx="25" cy="25" r="4" fill="#3A3330"/>' +
+      '<path d="M12 13 A18 18 0 0 1 31 6" fill="none" stroke="#fff" stroke-width="2.4" opacity=".22"/></svg>',
+    banana: '<svg width="52" height="44" viewBox="0 0 52 44" aria-hidden="true">' +
+      '<path d="M29 12 Q19 21 12 17 Q17 32 29 30 Q42 32 45 16 Q38 21 29 12Z" fill="#1C1412" opacity=".4"/>' +
+      '<path d="M26 8 Q16 17 9 13 Q14 28 26 26 Q39 28 42 12 Q35 17 26 8Z" fill="#F4AC36" stroke="#2E211E" stroke-width="3.2" stroke-linejoin="round"/>' +
+      '<path d="M26 8 Q24 17 26 26" fill="none" stroke="#C98B19" stroke-width="2.2"/>' +
+      '<circle cx="26" cy="19" r="5" fill="#FFF0C9" stroke="#2E211E" stroke-width="2.4"/>' +
+      '<path d="M13 15 Q17 21 22 23" fill="none" stroke="#fff" stroke-width="2" opacity=".45" stroke-linecap="round"/></svg>'
+  };
+
+  // speed streaks trailing behind a bro
+  var DUST = '<svg width="42" height="34" viewBox="0 0 42 34" aria-hidden="true">' +
+    '<rect x="7" y="0" width="4" height="17" rx="2" fill="#fff" opacity=".30"/>' +
+    '<rect x="19" y="4" width="4" height="24" rx="2" fill="#fff" opacity=".22"/>' +
+    '<rect x="31" y="0" width="4" height="14" rx="2" fill="#fff" opacity=".15"/></svg>';
+
   // Looking straight down at the track. Your lane is the wide one in the middle,
-  // with a slice of the bro either side of you, and only profile pictures move.
+  // with a slice of the bro either side, and only profile pictures move on it.
   function topView(dir, opts) {
     opts = opts || {};
     var vertical = dir === 'v';
     var at = function (pct) { return vertical ? 'bottom:' + pct + '%' : 'inset-inline-start:' + pct + '%'; };
-    var lane = function (cls, inner) { return '<div class="tv-lane ' + cls + '">' + inner + '</div>'; };
-    var runner = function (p, pct, extra) {
-      return '<span class="tv-runner' + (p.me ? ' me' : '') + (extra ? ' ' + extra : '') + '" style="' + at(pct) + '">' +
-        face(p, p.me ? 54 : 34) + '<span class="tv-nm">' + (p.me ? 'You' : p.name) + '</span></span>';
+    var across = function (pct) { return vertical ? 'inset-inline-start:' + pct + '%' : 'top:' + pct + '%'; };
+
+    // the painted surface: kerbs, lane edges, centre dashes, rubber laid down on the racing line
+    var road = '<span class="tv-road"></span><span class="tv-kerb l"></span><span class="tv-kerb r"></span>' +
+      [8, 32.5, 67.5, 92].map(function (x) { return '<span class="tv-edge" style="' + across(x) + '"></span>'; }).join('') +
+      [20, 50, 80].map(function (x) { return '<span class="tv-dash" style="' + across(x) + '"></span>'; }).join('') +
+      [44, 56].map(function (x) { return '<span class="tv-rubber" style="' + across(x) + '"></span>'; }).join('');
+
+    var runner = function (p, pct, state) {
+      var big = !!p.me;
+      var size = big ? 54 : 34;
+      var sh = vertical
+        ? 'width:' + (size - 8) + 'px;height:' + Math.round(size / 4) + 'px;top:' + (size - 8) + 'px;inset-inline-start:50%;margin-inline-start:-' + ((size - 8) / 2) + 'px'
+        : 'width:' + (size - 6) + 'px;height:' + Math.round(size / 4) + 'px;top:' + (size - 6) + 'px;inset-inline-start:0';
+      var dust = vertical
+        ? 'top:' + (size + 16) + 'px;inset-inline-start:50%;margin-inline-start:-21px'
+        : 'top:' + (size - 22) + 'px;inset-inline-end:92%';
+      return '<span class="tv-runner' + (big ? ' me' : '') + (state ? ' ' + state : '') + '" style="' + at(pct) + '">' +
+        (state === 'jump' ? '<span class="tv-ring" style="width:' + (size + 18) + 'px;height:' + (size + 18) + 'px;top:-9px;inset-inline-start:-9px"></span>' : '') +
+        '<span class="tv-dust" style="' + dust + '">' + DUST + '</span>' +
+        '<span class="tv-shadow" style="' + sh + '"></span>' +
+        (state === 'trip' ? '<span class="tv-stars">\u2728</span>' : '') +
+        face(p, size) + '<span class="tv-nm">' + (p.me ? 'You' : p.name) + '</span></span>';
     };
+
+    var lane = function (cls, inner) { return '<div class="tv-lane ' + cls + '">' + inner + '</div>'; };
     var mine = runner(P.rom, opts.me || 26, opts.jump ? 'jump' : '') +
       (opts.obst || []).map(function (o) {
         return '<span class="tv-obst" style="' + at(o[1]) + '">' + OBST[o[0]] +
           (o[2] ? '<span class="tv-cue">' + o[2] + '</span>' : '') + '</span>';
       }).join('');
-    return '<div class="topview ' + dir + '">' +
+
+    return '<div class="topview ' + dir + '">' + road +
+      (opts.finish ? '<span class="tv-finish" style="' + at(opts.finish) + '"></span>' : '') +
       '<span class="tv-meters">' + (opts.meters || '62 m left') + '</span>' +
-      lane('side a', runner(P.danny, opts.a || 44)) +
+      lane('side a', runner(P.danny, opts.a || 44, opts.aState) +
+        (opts.aObst || []).map(function (o) { return '<span class="tv-obst" style="' + at(o[1]) + '">' + OBST[o[0]] + '</span>'; }).join('')) +
       lane('mine', mine) +
-      lane('side b', runner(P.maya, opts.b || 74)) +
-      (opts.finish ? '<span class="tv-finish" style="' + (vertical ? 'top:0' : 'inset-inline-end:0') + '"></span>' : '') +
+      lane('side b', runner(P.maya, opts.b || 74, opts.bState) +
+        (opts.bObst || []).map(function (o) { return '<span class="tv-obst" style="' + at(o[1]) + '">' + OBST[o[0]] + '</span>'; }).join('')) +
       (opts.fog ? '<span class="tv-fog">\uD83C\uDF2B\uFE0F Can\u2019t see a thing \u2014 3s</span>' : '') +
     '</div>';
   }
@@ -387,7 +463,9 @@
     return '<div class="pads">' +
       '<button class="pad run' + (nextLeft ? ' next' : '') + '">' + I.shoeL + 'Left' + (nextLeft ? '<small>next</small>' : '') + '</button>' +
       '<button class="pad run' + (nextLeft ? '' : ' next') + '">' + I.shoeR + 'Right' + (nextLeft ? '' : '<small>next</small>') + '</button>' +
-      '<button class="pad jump' + (jumpNow ? ' now' : '') + '">' + I.jump + 'Jump</button>' +
+      '<button class="pad jump' + (jumpNow ? ' now' : '') + '">' + I.jump + 'Jump' +
+        (jumpNow ? '<span class="perfect">PERFECT</span><span class="timing"><i style="width:62%"></i></span>' : '') +
+      '</button>' +
     '</div>';
   }
 
@@ -403,21 +481,12 @@
       '<span class="sab-sub">Tap a lane above to aim somewhere else</span></span>' +
       '<span class="sab-stack"><i class="on"></i><i></i></span></button>';
     var body = miniTrack(rows, 'maya') +
-      topView(dir, { me: 24, a: 40, b: 72, obst: [['crate', 50, 'Jump!'], ['puddle', 72]] }) +
+      topView(dir, { me: 22, a: 42, b: 70, aState: 'trip', bState: 'jump',
+        obst: [['crate', 46, 'Jump!'], ['puddle', 72]],
+        aObst: [['tyre', 14], ['cone', 62]], bObst: [['rock', 90]] }) +
       sab + racePads(false, true);
     return screen('', head, body);
   }
-  // obstacles as you see them from above
-  var OBST = {
-    crate: '<svg width="52" height="52" viewBox="0 0 52 52" aria-hidden="true"><rect x="5" y="5" width="42" height="42" rx="7" fill="#F4AC36" stroke="#2E211E" stroke-width="3.6"/><rect x="14" y="14" width="24" height="24" rx="4" fill="none" stroke="#2E211E" stroke-width="2.8"/><path d="M5 26h9M38 26h9" stroke="#2E211E" stroke-width="2.8" stroke-linecap="round"/></svg>',
-    rock: '<svg width="52" height="44" viewBox="0 0 52 44" aria-hidden="true"><path d="M8 30 Q3 16 16 9 Q30 1 42 11 Q52 21 43 33 Q32 43 18 40 Q9 38 8 30Z" fill="#BFD9F7" stroke="#2E211E" stroke-width="3.6" stroke-linejoin="round"/><path d="M19 33 L25 19 L35 27" fill="none" stroke="#2E211E" stroke-width="2.6"/></svg>',
-    puddle: '<svg width="62" height="40" viewBox="0 0 62 40" aria-hidden="true"><path d="M6 24 Q6 10 24 7 Q46 3 55 15 Q62 27 45 34 Q24 40 12 34 Q5 30 6 24Z" fill="#4A97E8" stroke="#2E211E" stroke-width="3.4" stroke-linejoin="round"/><path d="M20 15 Q30 12 38 16" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>',
-    banana: '<svg width="48" height="40" viewBox="0 0 48 40" aria-hidden="true"><path d="M24 6 Q14 14 8 10 Q12 24 24 22 Q36 24 40 10 Q34 14 24 6Z" fill="#F4AC36" stroke="#2E211E" stroke-width="3.4" stroke-linejoin="round"/><circle cx="24" cy="18" r="5" fill="#fff" stroke="#2E211E" stroke-width="2.6"/></svg>'
-  };
-
-  // ================================================================
-  // 9. The Race — you just got hit
-  // ================================================================
   function raceHit() {
     var head = band('race', 'The Race', [], pill('1 / 3') + '<button class="round-btn small" style="background:#fff">' + I.mute + '</button>');
     var rows = [
@@ -426,7 +495,7 @@
     ];
     var lane = '<div style="position:relative;display:flex;flex:1">' +
       '<span class="hit-card">' + face(P.danny, 26) + 'Danny fogged you!</span>' +
-      topView('v', { me: 22, a: 48, b: 80, meters: '68 m left', fog: true, obst: [['rock', 58]] }) +
+      topView('v', { me: 22, a: 48, b: 80, meters: '68 m left', fog: true, obst: [['rock', 58], ['banana', 40]] }) +
     '</div>';
     var pads = racePads(true, false);
     var sab = '<button class="sab" disabled><span class="sab-fill" style="width:38%"></span>' +

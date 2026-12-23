@@ -47,6 +47,16 @@ repo root, or open the file after running `python3 -m http.server` from the root
   the question card, so the title, mute and "?" all fit without truncating.
 - **Voters show inside the result chart**, as small faces under each bro, rather than
   in a separate card — closer to the spec's wording and it saves a screenful.
+- **The track is a real surface**: asphalt with grain, a red-and-white kerb down each
+  side, painted lane edges, centre dashes, rubber laid on the racing line and grass
+  beyond. All CSS gradients, so nothing extra to load.
+- **Obstacles are drawn from above with a cast shadow** — a wooden crate, a rippling
+  puddle, a faceted rock, a traffic cone and a tyre — so the track reads as something
+  you run over. The spec lists three types; the cone and tyre are extras in the same
+  family, there to keep a long race from repeating itself. Say the word and I drop them.
+- **The gameplay shows on screen**: a bro mid-jump has a dashed ring and a dropped
+  shadow, a bro who missed is face-down with stars, everyone trails speed streaks, and
+  the jump pad shows the timing bar and the PERFECT window while an obstacle is in range.
 - **The race is seen from straight above**, and only profile pictures move — no character
   bodies on the track. Your lane is the wide one in the middle, with a slice of the bro
   either side of you, so you can see who is pulling ahead without leaving the lane view.

@@ -96,52 +96,103 @@
 .tlane.me .tname { color: var(--ink); font-weight: 700; }
 .target-tag { display: inline-flex; align-items: center; gap: 5px; background: var(--ink); color: #fff; border-radius: 99px; padding: 3px 10px; font-size: 12px; font-weight: 600; }
 
-/* Your own lane, seen from above. Only the profile pictures move. */
-.topview { position: relative; flex: 1; min-height: 210px; border: var(--line); border-radius: 26px; overflow: hidden; background: var(--cream-2); }
-.tv-lane { position: absolute; background: #fff; }
-.tv-lane.side { background: rgba(255, 255, 255, .5); }
-.tv-runner { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.tv-runner .tv-nm { background: #fff; border: 2px solid var(--ink); border-radius: 99px; padding: 0 7px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+/* ------------------------------------------------------------------ *
+ * The track, seen from above. Only profile pictures move on it.
+ * Everything is CSS gradients and inline SVG: no images to load.
+ * ------------------------------------------------------------------ */
+.topview { position: relative; flex: 1; min-height: 230px; border: var(--line); border-radius: 26px; overflow: hidden; background: #8DBB4A; }
+
+/* grass either side, with a mown stripe */
+.topview::before { content: ""; position: absolute; inset: 0; background-image:
+  repeating-linear-gradient(var(--grass-dir, 180deg), rgba(46, 33, 30, .10) 0 14px, transparent 14px 28px); }
+
+/* the asphalt */
+.tv-road { position: absolute; background-color: #4A3E39; background-image:
+  radial-gradient(rgba(255, 255, 255, .11) 1px, transparent 1.4px),
+  radial-gradient(rgba(0, 0, 0, .22) 1px, transparent 1.4px);
+  background-size: 13px 13px, 19px 19px; background-position: 0 0, 7px 9px; }
+/* red-and-white kerb down each side of the asphalt */
+.tv-kerb { position: absolute; background-image: repeating-linear-gradient(var(--kerb-dir, 180deg),
+  var(--coral) 0 13px, #F6EFE6 13px 26px); }
+/* painted lane edges and the dashes down the middle of each lane */
+.tv-edge { position: absolute; background: rgba(255, 255, 255, .85); }
+.tv-dash { position: absolute; background-image: repeating-linear-gradient(var(--dash-dir, 180deg),
+  rgba(255, 255, 255, .62) 0 20px, transparent 20px 46px); }
+/* tyre rubber, and a shadow in the corners so the card has some depth */
+.tv-rubber { position: absolute; background: rgba(0, 0, 0, .16); filter: blur(2px); }
+.tv-road::after { content: ""; position: absolute; inset: 0; background:
+  radial-gradient(120% 90% at 50% 50%, transparent 55%, rgba(0, 0, 0, .3) 100%); }
+
+/* the lane a bro is in. The two beside you are dimmed, not whitened. */
+.tv-lane { position: absolute; }
+.tv-lane.side::after { content: ""; position: absolute; inset: 0; background: rgba(28, 20, 18, .42); }
+
+/* a bro on the track: face, name, shadow, and the dust they kick up */
+.tv-runner { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 3px; z-index: 2; }
+.tv-runner .cface { position: relative; z-index: 2; border-width: 3px; box-shadow: 0 0 0 2px rgba(0, 0, 0, .3); }
+.tv-runner .tv-nm { position: relative; z-index: 2; background: #fff; border: 2px solid var(--ink); border-radius: 99px; padding: 0 7px; font-size: 11px; font-weight: 600; white-space: nowrap; }
 .tv-runner.me .tv-nm { background: var(--coral); font-size: 12px; padding: 1px 10px; }
-.tv-runner .cface { box-shadow: 0 3px 0 rgba(46, 33, 30, .18); }
-.tv-runner.jump .cface { transform: scale(1.18); box-shadow: 0 9px 0 rgba(46, 33, 30, .14); }
-.tv-obst { position: absolute; display: block; }
-.tv-obst .tv-cue { position: absolute; }
-.tv-cue { position: absolute; background: var(--orange); border: 2.5px solid var(--ink); border-radius: 99px; padding: 1px 9px; font-size: 11px; font-weight: 700; white-space: nowrap; }
-.tv-finish { position: absolute; background-color: #fff; border: 2.5px solid var(--ink); }
-.tv-tag { position: absolute; background: var(--ink); color: #fff; border-radius: 99px; padding: 2px 9px; font-size: 11px; font-weight: 600; white-space: nowrap; }
-.tv-meters { position: absolute; top: 9px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; border-radius: 99px; padding: 3px 11px; font-size: 13px; font-weight: 600; z-index: 3; }
-.tv-fog { position: absolute; inset: 0; z-index: 4; background: rgba(191, 217, 247, .85); display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700; }
+.tv-shadow { position: absolute; z-index: 1; border-radius: 50%; background: rgba(0, 0, 0, .34); filter: blur(1.5px); }
+.tv-dust { position: absolute; z-index: 0; }
+.topview.h .tv-dust { transform: rotate(-90deg); transform-origin: 100% 50%; }
+.tv-dust i { position: absolute; display: block; border-radius: 50%; background: rgba(255, 255, 255, .5); }
 
-/* lanes running up the screen: the finish is at the top */
-.topview.v .tv-lane { top: 0; bottom: 0; }
-.topview.v .tv-lane.mine { inset-inline-start: 31%; width: 38%; }
-.topview.v .tv-lane.side.a { inset-inline-start: 4%; width: 23%; }
-.topview.v .tv-lane.side.b { inset-inline-end: 4%; width: 23%; }
-.topview.v .tv-lane::before { content: ""; position: absolute; top: 0; bottom: 0; inset-inline-start: 50%; margin-inline-start: -2px; border-inline-start: 4px dashed rgba(46, 33, 30, .12); }
-.topview.v .tv-runner { inset-inline-start: 50%; margin-inline-start: -36px; width: 72px; }
-.topview.v .tv-obst { inset-inline-start: 50%; transform: translateX(-50%); }
-.topview.v .tv-obst .tv-cue { bottom: 100%; margin-bottom: 7px; inset-inline-start: 50%; margin-inline-start: -30px; width: 60px; text-align: center; padding: 1px 0; }
-.topview.v .tv-finish { left: 0; right: 0; height: 14px; }
-.topview.v .tv-tag { inset-inline-start: 50%; transform: translateX(-50%); }
+/* mid-jump: bigger, with the shadow dropped away underneath */
+.tv-runner.jump .cface { transform: scale(1.22); }
+.tv-runner.jump + .tv-shadow, .tv-runner.jump .tv-shadow { opacity: .5; transform: scale(.7); }
+.tv-ring { position: absolute; z-index: 3; border-radius: 50%; border: 3px dashed var(--orange); }
 
-/* lanes running across the screen: the finish is on the right */
-.topview.h .tv-lane { inset-inline: 0; }
-.topview.h .tv-lane.mine { top: 31%; height: 38%; }
-.topview.h .tv-lane.side.a { top: 4%; height: 23%; }
-.topview.h .tv-lane.side.b { bottom: 4%; height: 23%; }
-.topview.h .tv-lane::before { content: ""; position: absolute; inset-inline: 0; top: 50%; margin-top: -2px; border-top: 4px dashed rgba(46, 33, 30, .12); }
-.topview.h .tv-obst { top: 50%; transform: translateY(-50%); }
-.topview.h .tv-runner { top: 50%; margin-top: -32px; }
-.topview.h .tv-obst .tv-cue { bottom: 100%; margin-bottom: 6px; inset-inline-start: 50%; margin-inline-start: -30px; width: 60px; text-align: center; padding: 1px 0; }
-.topview.h .tv-finish { top: 0; bottom: 0; width: 14px; }
-.topview.h .tv-tag { inset-inline-start: 8px; top: 4px; }
+/* taking a tumble */
+.tv-runner.trip .cface { transform: rotate(-24deg); }
+.tv-stars { position: absolute; top: -14px; inset-inline-start: 50%; margin-inline-start: -16px; font-size: 15px; z-index: 3; }
 
-/* the checkered finish, drawn with a gradient so it needs no image */
-.tv-finish { background-image:
+.tv-obst { position: absolute; z-index: 2; display: block; line-height: 0; }
+.topview.v .tv-lane.side .tv-obst { transform: translateX(-50%) scale(.74); }
+.topview.h .tv-lane.side .tv-obst { transform: translateY(-50%) scale(.74); }
+.tv-obst .tv-cue { position: absolute; line-height: 1.4; }
+.tv-cue { background: var(--orange); border: 2.5px solid var(--ink); border-radius: 99px; padding: 1px 9px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.tv-meters { position: absolute; top: 9px; left: 50%; transform: translateX(-50%); z-index: 5; background: var(--ink); color: #fff; border-radius: 99px; padding: 3px 11px; font-size: 13px; font-weight: 600; box-shadow: 0 2px 0 rgba(0, 0, 0, .3); }
+.tv-fog { position: absolute; inset: 0; z-index: 6; background: rgba(191, 217, 247, .8); display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700; }
+.tv-finish { position: absolute; z-index: 1; background-color: #F6EFE6; background-image:
   linear-gradient(45deg, var(--ink) 25%, transparent 25%, transparent 75%, var(--ink) 75%),
   linear-gradient(45deg, var(--ink) 25%, transparent 25%, transparent 75%, var(--ink) 75%);
-  background-size: 14px 14px; background-position: 0 0, 7px 7px; }
+  background-size: 16px 16px; background-position: 0 0, 8px 8px; box-shadow: 0 0 14px rgba(0, 0, 0, .35); }
+
+/* ---- lanes running up the screen (the finish is off the top) ---- */
+.topview.v { --grass-dir: 180deg; }
+.topview.v .tv-road { top: 0; bottom: 0; inset-inline: 7%; }
+.topview.v .tv-kerb { top: 0; bottom: 0; width: 8px; --kerb-dir: 180deg; }
+.topview.v .tv-kerb.l { inset-inline-start: 7%; }
+.topview.v .tv-kerb.r { inset-inline-end: 7%; }
+.topview.v .tv-edge { top: 0; bottom: 0; width: 3px; }
+.topview.v .tv-dash { top: 0; bottom: 0; width: 4px; --dash-dir: 180deg; }
+.topview.v .tv-rubber { top: 0; bottom: 0; width: 10px; }
+.topview.v .tv-lane { top: 0; bottom: 0; }
+.topview.v .tv-lane.mine { inset-inline-start: 33%; width: 34%; }
+.topview.v .tv-lane.side.a { inset-inline-start: 8%; width: 24%; }
+.topview.v .tv-lane.side.b { inset-inline-end: 8%; width: 24%; }
+.topview.v .tv-runner { inset-inline-start: 50%; margin-inline-start: -36px; width: 72px; }
+.topview.v .tv-obst { inset-inline-start: 50%; transform: translateX(-50%); }
+.topview.v .tv-obst .tv-cue { bottom: 100%; margin-bottom: 8px; inset-inline-start: 50%; margin-inline-start: -30px; width: 60px; text-align: center; padding: 1px 0; }
+.topview.v .tv-finish { left: 0; right: 0; height: 16px; }
+
+/* ---- lanes running across the screen (the finish is off to the side) ---- */
+.topview.h { --grass-dir: 90deg; }
+.topview.h .tv-road { inset-inline: 0; top: 7%; bottom: 7%; }
+.topview.h .tv-kerb { inset-inline: 0; height: 8px; --kerb-dir: 90deg; }
+.topview.h .tv-kerb.l { top: 7%; }
+.topview.h .tv-kerb.r { bottom: 7%; }
+.topview.h .tv-edge { inset-inline: 0; height: 3px; }
+.topview.h .tv-dash { inset-inline: 0; height: 4px; --dash-dir: 90deg; }
+.topview.h .tv-rubber { inset-inline: 0; height: 10px; }
+.topview.h .tv-lane { inset-inline: 0; }
+.topview.h .tv-lane.mine { top: 33%; height: 34%; }
+.topview.h .tv-lane.side.a { top: 8%; height: 24%; }
+.topview.h .tv-lane.side.b { bottom: 8%; height: 24%; }
+.topview.h .tv-runner { top: 50%; margin-top: -32px; }
+.topview.h .tv-obst { top: 50%; transform: translateY(-50%); }
+.topview.h .tv-obst .tv-cue { bottom: 100%; margin-bottom: 6px; inset-inline-start: 50%; margin-inline-start: -30px; width: 60px; text-align: center; padding: 1px 0; }
+.topview.h .tv-finish { top: 0; bottom: 0; width: 16px; }
 
 /* Controls */
 .pads { display: flex; gap: 10px; }
@@ -151,6 +202,12 @@
 .pad.run.next { background: var(--mint); }
 .pad.jump { flex: 1.25; background: var(--orange); }
 .pad.jump.now { box-shadow: 0 0 0 3px var(--cream), 0 0 0 6px var(--ink); }
+.pad.jump { position: relative; overflow: hidden; }
+.pad .timing { position: absolute; left: 0; right: 0; bottom: 0; height: 7px; background: rgba(46, 33, 30, .18); }
+.pad .timing i { display: block; height: 100%; background: var(--ink); }
+.pad .perfect { position: absolute; top: 5px; inset-inline-end: 7px; background: var(--ink); color: var(--orange); border-radius: 99px; font-size: 9px; font-weight: 700; letter-spacing: .5px; padding: 1px 6px; }
+.sab.ready { animation: sabglow 1.1s ease-in-out infinite; }
+@keyframes sabglow { 0%, 100% { box-shadow: 0 0 0 0 rgba(242, 97, 76, .55); } 50% { box-shadow: 0 0 0 7px rgba(242, 97, 76, 0); } }
 
 /* The sabotage button and its meter */
 .sab { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 62px; border: 0; border-radius: 22px; background: #fff; padding: 8px 14px 8px 8px; text-align: start; color: inherit; font: inherit; overflow: hidden; }
