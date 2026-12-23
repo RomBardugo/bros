@@ -32,9 +32,10 @@ repo root, or open the file after running `python3 -m http.server` from the root
 6. Most Likely To — titles of the night
 7. The Race — host sets it up
 8. The Race — 3, 2, 1
-9. The Race — running, sabotage ready
-10. The Race — hit by sabotage
-11. The Race — podium and prizes
+9. The Race — running, lanes run up the screen (**A**)
+10. The Race — running, lanes run across (**B**)
+11. The Race — hit by sabotage
+12. The Race — podium and prizes
 
 ## Choices made in the design that the spec left open
 
@@ -46,8 +47,12 @@ repo root, or open the file after running `python3 -m http.server` from the root
   the question card, so the title, mute and "?" all fit without truncating.
 - **Voters show inside the result chart**, as small faces under each bro, rather than
   in a separate card — closer to the spec's wording and it saves a screenful.
-- **The jump cue** ("Jump!") floats above the obstacle instead of on the ground, so it
-  never hides what you are jumping.
+- **The race is seen from straight above**, and only profile pictures move — no character
+  bodies on the track. Your lane is the wide one in the middle, with a slice of the bro
+  either side of you, so you can see who is pulling ahead without leaving the lane view.
+  Screens 9 and 10 are the same view in two orientations; **A** (running up the screen) is
+  the one to beat — it gives more track ahead of you and does not repeat the mini track.
+- **The jump cue** ("Jump!") sits just above the obstacle, never on top of it.
 - **The mini track puts the name in its own column** instead of on the rail, so it stays
   readable when a bro is near the start.
 
