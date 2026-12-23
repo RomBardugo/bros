@@ -650,12 +650,24 @@
   }
 
   const KEY = 'bros.lang';
+  // What this phone showed last. With nothing saved, follow the phone itself, so a
+  // Hebrew phone opens on a Hebrew welcome screen. A room's own language still wins:
+  // once you create or join one, the room setting replaces this.
+  function phoneLang() {
+    try {
+      const tags = (global.navigator && (navigator.languages || [navigator.language])) || [];
+      for (const tag of tags) {
+        if (typeof tag === 'string' && /^(he|iw)\b/i.test(tag)) return 'he';
+      }
+    } catch (e) { /* no navigator */ }
+    return 'en';
+  }
   function load() {
     try {
       const saved = localStorage.getItem(KEY);
       if (saved === 'en' || saved === 'he') return saved;
     } catch (e) { /* storage blocked */ }
-    return 'en';
+    return phoneLang();
   }
   function save(lang) {
     try { localStorage.setItem(KEY, lang); } catch (e) { /* storage blocked: lasts until reload */ }

@@ -521,7 +521,9 @@ a { color: var(--ink); }
 .room-tip { margin-top: 8px; font-size: 13px; color: var(--muted); }
 .host-picked { font-size: 16px; color: var(--muted); padding: 0 4px; }
 .host-picked b { color: var(--ink); }
-.game-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; }
+.game-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); --gc-gap: 18px; gap: 14px var(--gc-gap); }
+/* An odd number of games: the last card keeps its size and sits in the middle */
+.game-cards .gc-slot:last-child:nth-child(odd) { grid-column: 1 / -1; justify-self: center; width: calc(50% - var(--gc-gap) / 2); }
 .gc-slot { position: relative; }
 .gc { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: center; color: var(--ink); border-radius: 0 0 24px 24px; overflow: hidden; transition: transform .1s ease; }
 button.gc:active { transform: scale(.97); }
@@ -599,7 +601,7 @@ button.gc:active { transform: scale(.97); }
 .gc { border-radius: 24px; background: #fff; }
 .gc-art { display: block; height: 160px; }
 .gc-art svg { display: block; width: 100%; height: 100%; }
-.game-cards { gap: 16px; }
+.game-cards { --gc-gap: 16px; gap: 16px; }
 .gc-slot.on .gc { border-radius: 24px; }
 
 /* ================= New design: game screens ================= */
