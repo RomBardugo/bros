@@ -1,0 +1,490 @@
+/* Mockup renderer for the two new games.
+   Written the way app.js builds screens (HTML strings + the same class names),
+   so approved screens port over with very little rework. */
+(function () {
+  'use strict';
+
+  // ---------- the crew in these mockups ----------
+  var P = {
+    rom:   { id: 'rom',   name: 'Rom',   character: 'gym-bro',      bg: '#F2614C', me: true },
+    danny: { id: 'danny', name: 'Danny', character: 'beer-guy',     bg: '#EC75A1' },
+    maya:  { id: 'maya',  name: 'Maya',  character: 'influencer',   bg: '#9C90EE' },
+    tomer: { id: 'tomer', name: 'Tomer', character: 'clown',        bg: '#8DBB4A' },
+    noa:   { id: 'noa',   name: 'Noa',   character: 'drama-queen',  bg: '#F4AC36' },
+    gil:   { id: 'gil',   name: 'Gil',   character: 'always-tired', bg: '#BFD9F7' }
+  };
+  var CREW = ['rom', 'danny', 'maya', 'tomer', 'noa', 'gil'];
+
+  // ---------- character pictures, cropped exactly like app.js ----------
+  var CROP_HEAD = [-80, -90, 160, 160];
+  var CROP_TILE = [-92, -108, 194, 180];
+  var CROP_BIG = [-92, -104, 184, 181];
+  function charImg(id, crop) {
+    var c = crop || CROP_HEAD, x = c[0], y = c[1], w = c[2], h = c[3];
+    var st = 'width:' + (20000 / w).toFixed(2) + '%;height:' + (19800 / h).toFixed(2) + '%;left:' +
+      (-(x + 96) * 100 / w).toFixed(2) + '%;top:' + (-(y + 108) * 100 / h).toFixed(2) + '%';
+    return '<img class="cimg" src="/characters/' + id + '.svg" alt="" style="' + st + '">';
+  }
+  function face(p, size, extra) {
+    return '<span class="cface' + (p.me ? ' mine' : '') + (extra ? ' ' + extra : '') +
+      '" style="width:' + size + 'px;height:' + size + 'px;background:' + p.bg + '">' +
+      charImg(p.character, CROP_HEAD) + '</span>';
+  }
+  function bigFace(p) {
+    return '<div class="fig-img">' + charImg(p.character, CROP_BIG) + '</div>';
+  }
+
+  // ---------- small icons, in the house stroke style ----------
+  function svg(body, s, vb) {
+    return '<svg width="' + (s || 22) + '" height="' + (s || 22) + '" viewBox="' + (vb || '0 0 24 24') +
+      '" fill="none" stroke="#2E211E" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + body + '</svg>';
+  }
+  var I = {
+    back: svg('<path d="M15 5 L8 12 L15 19"/>'),
+    crown: '<svg width="30" height="24" viewBox="0 0 34 26" aria-hidden="true"><path d="M3 22 L3 7 L11 14 L17 4 L23 14 L31 7 L31 22 Z" fill="#F4AC36" stroke="#2E211E" stroke-width="3.2" stroke-linejoin="round"/></svg>',
+    flag: '<svg width="22" height="24" viewBox="0 0 22 24" aria-hidden="true"><path d="M5 23 L5 2" stroke="#2E211E" stroke-width="3" stroke-linecap="round"/><path d="M5 3 h13 v10 H5z" fill="#fff" stroke="#2E211E" stroke-width="2.6"/><path d="M5 3h4.3v3.3H5zm8.7 0H18v3.3h-4.3zM9.3 6.3h4.4v3.4H9.3zM5 9.7h4.3V13H5zm8.7 0H18V13h-4.3z" fill="#2E211E"/></svg>',
+    jump: svg('<path d="M4 19 h16"/><path d="M12 15 L12 5"/><path d="M7 10 L12 5 L17 10"/>'),
+    mute: svg('<path d="M4 9 h4 l5-4 v14 l-5-4 H4z"/><path d="M17 9 l4 6M21 9 l-4 6"/>'),
+    shoeL: svg('<path d="M4 17 h9 l5 3 H4z"/><path d="M6 17 V8"/>', 20),
+    shoeR: svg('<path d="M20 17 h-9 l-5 3 h14z"/><path d="M18 17 V8"/>', 20),
+    clock: svg('<circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/>'),
+    lock: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>',
+    bolt: '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 L5 14 h6 l-1 8 L19 10 h-6z" fill="#F4AC36" stroke="#2E211E" stroke-width="2.6" stroke-linejoin="round"/></svg>'
+  };
+
+  // ---------- the two new game cards for the room menu (no people, per the spec) ----------
+  var ART = {
+    likely:
+      '<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 164 150">' +
+        '<g transform="rotate(-9 86 56)">' +
+          '<rect x="58" y="16" width="56" height="44" rx="8" fill="#fff" stroke="#2E211E" stroke-width="4.5"/>' +
+          '<path d="M70 38 l7 8 l16 -19" fill="none" stroke="#F2614C" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '</g>' +
+        '<rect x="30" y="64" width="104" height="66" rx="14" fill="#fff" stroke="#2E211E" stroke-width="4.5"/>' +
+        '<rect x="54" y="76" width="56" height="11" rx="5.5" fill="#2E211E"/>' +
+        '<path d="M48 104 v14 M62 100 v18 M76 104 v14" stroke="#2E211E" stroke-width="4" stroke-linecap="round"/>' +
+        '<path d="M96 112 l7 7 l14 -16" fill="none" stroke="#5CCBA6" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>' +
+        '<path d="M14 42 L14 20 L26 30 L35 14 L44 30 L56 20 L56 42 Z" fill="#F4AC36" stroke="#2E211E" stroke-width="4.5" stroke-linejoin="round"/>' +
+      '</svg>',
+    race:
+      '<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 164 150">' +
+        '<path d="M110 128 L110 20" stroke="#2E211E" stroke-width="5" stroke-linecap="round"/>' +
+        '<path d="M110 22 h42 v30 h-42z" fill="#fff" stroke="#2E211E" stroke-width="4.5" stroke-linejoin="round"/>' +
+        '<path d="M110 22h10.5v10H110zm21 0h10.5v10H131zm-10.5 10H131v10h-10.5zM110 42h10.5v10H110zm21 0h10.5v10H131z" fill="#2E211E"/>' +
+        '<path d="M22 110 h86" stroke="#2E211E" stroke-width="4.5" stroke-linecap="round"/>' +
+        '<path d="M14 84 h28 M10 98 h22" stroke="#2E211E" stroke-width="4.5" stroke-linecap="round" opacity=".5"/>' +
+        '<g transform="translate(56 104) rotate(-6)">' +
+          '<path d="M-20 4 Q-14 -14 2 -16 Q-4 -2 16 2 Q2 12 -20 4 Z" fill="#F4AC36" stroke="#2E211E" stroke-width="4" stroke-linejoin="round"/>' +
+          '<path d="M2 -16 Q10 -20 14 -14" fill="none" stroke="#2E211E" stroke-width="4" stroke-linecap="round"/>' +
+        '</g>' +
+      '</svg>'
+  };
+
+  var GAMES = {
+    imposter: { name: 'Imposter', line: 'One of you is faking', color: 'var(--grape)' },
+    charades: { name: 'Charades', line: 'Act, no talking', color: 'var(--mint)' },
+    hearts: { name: '3 of Hearts', line: 'Draw it and win', color: 'var(--pink)' },
+    whoami: { name: 'Guess Who', line: 'Who did you get?', color: 'var(--blue)' },
+    likely: { name: 'Most Likely To', line: 'Vote on your crew', color: 'var(--orange)' },
+    race: { name: 'The Race', line: 'Run, jump, sabotage', color: 'var(--coral)' }
+  };
+
+  // ---------- shells, straight out of app.js ----------
+  function band(game, title, ids, extra, inner) {
+    var people = (ids || []).map(function (k) { return P[k]; });
+    var order = people.length === 3 ? [people[1], people[0], people[2]] : people;
+    var fig = function (p) {
+      return '<div class="fig' + (p === people[0] ? ' main' : '') + '">' + bigFace(p) +
+        '<span class="fig-name' + (p.me ? ' me' : '') + '">' + (p.me ? p.name + ' (you)' : p.name) + '</span></div>';
+    };
+    return '<header class="band' + (people.length ? ' tall' : '') + '" style="background:' + GAMES[game].color + '">' +
+      '<div class="band-head">' +
+        '<button class="square-btn">' + I.back + '</button>' +
+        '<h1 class="h-title">' + title + '</h1><span class="grow"></span>' +
+        (extra || '') +
+        '<button class="help-btn">?</button>' +
+      '</div>' +
+      (inner || '') +
+      (people.length ? '<div class="band-art n' + people.length + '">' + order.map(fig).join('') + '</div>' : '') +
+    '</header>';
+  }
+  function screen(cls, head, body) {
+    return '<div class="screen game' + (cls ? ' ' + cls : '') + '">' + head + '<div class="game-body">' + body + '</div></div>';
+  }
+  function pill(t) { return '<span class="round-pill">' + t + '</span>'; }
+
+  // ================================================================
+  // 1. The room: six games now
+  // ================================================================
+  function roomScreen() {
+    var order = ['imposter', 'charades', 'hearts', 'whoami', 'likely', 'race'];
+    var cards = order.map(function (id) {
+      var on = id === 'likely';
+      return '<div class="gc-slot' + (on ? ' on' : '') + '">' +
+        '<button class="gc">' +
+          '<span class="gc-art" style="background:' + GAMES[id].color + '">' + (ART[id] || blankArt(id)) + '</span>' +
+          '<span class="gc-text"><span class="gc-name">' + GAMES[id].name + '</span><span class="gc-line">' + GAMES[id].line + '</span></span>' +
+        '</button>' +
+        '<button class="help-btn mini-q">?</button>' +
+      '</div>';
+    }).join('');
+    var players = CREW.map(function (k) {
+      var p = P[k];
+      return '<div class="rp">' + face(p, 54) +
+        (k === 'rom' ? '<span class="host-star">HOST</span>' : '') +
+        '<span class="pname' + (p.me ? ' me-pill' : '') + '">' + p.name + '</span></div>';
+    }).join('');
+    return '<div class="screen room">' +
+      '<div class="room-head"><div><p class="hey">Hey Rom</p><h1 class="h-title">Your room</h1></div><span class="grow"></span>' +
+        '<button class="round-btn small">' + I.mute + '</button></div>' +
+      '<section class="room-card"><p class="room-code">Bro code <b>4821</b></p><div class="room-players">' + players + '</div>' +
+        '<p class="room-tip">Tap a bro to make them host or send them home.</p></section>' +
+      '<p class="host-picked">You picked <b>Most Likely To</b></p>' +
+      '<div class="game-cards">' + cards + '</div>' +
+    '</div>';
+  }
+  // the four live games keep their own pictures, copied straight out of app.js
+  function blankArt(id) { return (window.LIVE_ART && window.LIVE_ART[id]) || ''; }
+
+  // ================================================================
+  // 2. Most Likely To — host settings in the lobby
+  // ================================================================
+  function likelySettings() {
+    var cats = [['Friends', true], ['Family', true], ['Awkward', true], ['Grown-up', false], ['Mixed', false]];
+    return '<div class="screen room" style="padding-bottom:40px">' +
+      '<div class="room-head"><div><p class="hey">Most Likely To</p><h1 class="h-title">Set it up</h1></div></div>' +
+      '<div class="room-settings">' +
+        '<section class="card">' +
+          '<div class="set-row stack"><span class="set-name">Rounds<span class="set-sub">How many questions tonight</span></span>' +
+            '<span class="seg">' + [5, 10, 15, 20].map(function (n) {
+              return '<button class="' + (n === 10 ? 'on' : '') + '">' + n + '</button>';
+            }).join('') + '</span></div>' +
+        '</section>' +
+        '<section class="card">' +
+          '<span class="set-name">Categories<span class="set-sub">Pick one or more. Mixed pulls from all of them.</span></span>' +
+          '<div class="cat-wrap">' + cats.map(function (c) {
+            return '<button class="cat' + (c[1] ? ' on' : '') + '">' + c[0] + '</button>';
+          }).join('') + '</div>' +
+        '</section>' +
+        '<section class="card">' +
+          '<div class="set-row"><span class="set-name">Vote for yourself<span class="set-sub">Off by default</span></span>' +
+            '<button class="toggle"><i></i></button></div>' +
+          '<div class="set-row"><span class="set-name">Show who voted for who<span class="set-sub">After every reveal</span></span>' +
+            '<button class="toggle on"><i></i></button></div>' +
+          '<div class="set-row stack"><span class="set-name">Time to vote</span>' +
+            '<span class="seg">' + [10, 15, 30].map(function (n) {
+              return '<button class="' + (n === 15 ? 'on' : '') + '">' + n + 's</button>';
+            }).join('') + '</span></div>' +
+        '</section>' +
+        '<section class="card dashed" style="padding:14px;text-align:center">6 bros in the room — everyone is in</section>' +
+      '</div>' +
+      '<div style="height:10px"></div>' +
+      '<button class="cta big">Start the night</button>' +
+    '</div>';
+  }
+
+  // ================================================================
+  // 3. Most Likely To — the question and the vote
+  // ================================================================
+  function likelyVote(locked) {
+    var ask = '<div class="ask-card"><span class="ask-cat">Round 3 of 10 \u00b7 Friends</span>' +
+      '<span class="ask-lead">Who\u2019s most likely to\u2026</span>' +
+      '<b class="ask-text">show up late to their own wedding?</b></div>';
+    var head = band('likely', 'Most Likely To', [], '<button class="round-btn small" style="background:#fff">' + I.mute + '</button>', ask);
+
+    var picked = 'danny';
+    var tiles = '<div class="vgrid">' + CREW.map(function (k) {
+      var p = P[k];
+      var on = k === picked;
+      var self = p.me;
+      return '<button class="vt' + (on ? ' on' : '') + '"' + (self || locked ? ' disabled' : '') + '>' + face(p, 46) +
+        '<span class="vt-text"><span class="nm">' + (self ? 'You' : p.name) + '</span>' +
+        '<span class="sub">' + (self ? 'no self-votes' : on ? (locked ? 'locked in' : 'your pick') : locked ? '' : 'tap to pick') + '</span></span></button>';
+    }).join('') + '</div>';
+
+    var clock = '<div class="vclock' + (locked ? '' : ' low') + '"><b class="secs">' + (locked ? '6s' : '4s') + '</b>' +
+      '<span class="vbar"><i style="width:' + (locked ? '40%' : '27%') + '"></i></span></div>';
+
+    var foot = locked
+      ? '<div class="col" style="gap:10px;align-items:center">' +
+          '<span class="lock-note">' + I.lock + 'Locked in \u2014 waiting for 2 bros</span>' +
+          '<div class="still-out">' + ['maya', 'gil'].map(function (k) {
+            return '<span class="so">' + face(P[k], 26) + P[k].name + '</span>';
+          }).join('') + '</div>' +
+          '<span class="muted" style="text-align:center">All in early? The reveal starts straight away.</span>' +
+        '</div>'
+      : '<button class="cta big">Lock in Danny</button>';
+
+    var hostRow = '<div class="row" style="gap:8px;justify-content:center">' +
+      '<button class="mini">Skip this one</button>' +
+      '<button class="mini">Write your own</button>' +
+      '<span class="small" style="color:var(--muted);font-weight:400">host only</span></div>';
+    var body = clock + hostRow +
+      '<div class="muted" style="text-align:center">' + (locked ? '4 of 6 have locked in' : '3 of 6 have locked in') + '</div>' +
+      tiles +
+      '<div class="grow"></div>' +
+      '<section class="card dashed" style="padding:12px;text-align:center">' +
+        (locked ? 'Your pick is sealed. Nobody sees it until the reveal.'
+                : 'Nobody sees your pick until the reveal \u2014 not even the host.') + '</section>' +
+      '<div class="grow"></div>' + foot;
+    return screen('', head, body);
+  }
+
+  // ================================================================
+  // 4. Most Likely To — the reveal
+  // ================================================================
+  function likelyReveal() {
+    var head = band('likely', 'Most Likely To', ['danny'], '<button class="round-btn small" style="background:#fff">' + I.mute + '</button>');
+    var tally = [
+      { k: 'danny', n: 3, by: ['rom', 'tomer', 'noa'] },
+      { k: 'tomer', n: 2, by: ['danny', 'maya'] },
+      { k: 'maya', n: 1, by: ['gil'] },
+      { k: 'gil', n: 0, by: [] },
+      { k: 'noa', n: 0, by: [] },
+      { k: 'rom', n: 0, by: [] }
+    ];
+    var top = tally[0].n;
+    var chart = '<section class="card" style="padding:14px 10px"><div class="vchart">' + tally.map(function (t, i) {
+      var p = P[t.k];
+      var h = t.n ? Math.round(t.n / top * 104) + 6 : 6;
+      return '<div class="vcol' + (t.n === top ? ' win' : '') + '">' +
+        '<div class="stack"><b class="vnum">' + t.n + '</b>' +
+        '<span class="col" style="height:' + h + 'px;animation-delay:' + (i * 70) + 'ms"></span></div>' +
+        '<span class="vface">' + face(p, 40) + (t.n === top ? '<span class="vcrown">' + I.crown + '</span>' : '') + '</span>' +
+        '<span class="vname">' + (p.me ? 'You' : p.name) + '</span>' +
+        '<span class="voted-by">' + t.by.map(function (k) {
+          return '<span class="vb" style="padding:1px">' + face(P[k], 18) + '</span>';
+        }).join('') + '</span></div>';
+    }).join('') + '</div></section>';
+
+    var legend = '<div class="muted" style="text-align:center">Small faces = who voted for them.</div>';
+
+    var body = '<div class="row" style="gap:10px;align-items:flex-start">' +
+        '<span style="font-size:30px;line-height:1">\uD83E\uDD35</span>' +
+        '<div><div class="label" style="color:var(--muted)">ROUND 3 OF 10</div>' +
+        '<h1 class="display h1" style="font-size:26px">Danny gets the title</h1>' +
+        '<div class="muted">3 of 6 votes \u2014 \u201clate to his own wedding\u201d</div></div></div>' +
+      chart + legend + '<div class="grow"></div>' +
+      '<button class="cta big">Next question</button>' +
+      '<div class="muted" style="text-align:center">Rolls on by itself in 8s</div>';
+    return screen('', head, body);
+  }
+
+  // ================================================================
+  // 5. Most Likely To — titles for the night
+  // ================================================================
+  function likelyTitles() {
+    var head = band('likely', 'Most Likely To', ['danny', 'gil', 'maya'], pill('Final') + '<button class="round-btn small" style="background:#fff">' + I.mute + '</button>');
+    var awards = [
+      ['\uD83D\uDC51', 'Pick of the night', 'danny', 'Danny', '11 votes', true],
+      ['\uD83D\uDC7B', 'The invisible one', 'gil', 'Gil', '1 vote', false],
+      ['\uD83E\uDD1D', 'The loyal one', 'maya', 'Maya \u2014 voted Tomer', '6 times', false],
+      ['\uD83E\uDD2A', 'The odd one out', 'noa', 'Noa \u2014 against the room', '7 times', false]
+    ];
+    var body = '<h1 class="display h1">Titles of the night</h1>' +
+      '<div class="muted">10 rounds, 6 bros, one legend.</div>' +
+      '<div class="col" style="gap:10px">' + awards.map(function (a) {
+        return '<div class="award' + (a[5] ? ' gold' : '') + '"><span class="emoji">' + a[0] + '</span>' +
+          face(P[a[2]], 38) +
+          '<span class="aw-text"><b class="aw-title">' + a[1] + '</b><span class="aw-sub">' + a[3] + '</span></span>' +
+          '<span class="aw-n">' + a[4] + '</span></div>';
+      }).join('') + '</div>' +
+      '<div class="grow"></div>' +
+      '<button class="cta big">Another game</button>' +
+      '<button class="cta ghost">Back to the games</button>';
+    return screen('', head, body);
+  }
+
+  // ================================================================
+  // 6. The Race — host settings
+  // ================================================================
+  function raceSettings() {
+    return '<div class="screen room" style="padding-bottom:40px">' +
+      '<div class="room-head"><div><p class="hey">The Race</p><h1 class="h-title">Set it up</h1></div></div>' +
+      '<div class="room-settings">' +
+        '<section class="card">' +
+          '<div class="set-row stack"><span class="set-name">Track<span class="set-sub">Medium is about 50 seconds</span></span>' +
+            '<span class="seg">' + ['Short', 'Medium', 'Long'].map(function (n) {
+              return '<button class="' + (n === 'Medium' ? 'on' : '') + '">' + n + '</button>';
+            }).join('') + '</span></div>' +
+          '<div class="set-row stack"><span class="set-name">Races<span class="set-sub">Points add up over the series</span></span>' +
+            '<span class="seg">' + [1, 3, 5].map(function (n) {
+              return '<button class="' + (n === 3 ? 'on' : '') + '">' + n + '</button>';
+            }).join('') + '</span></div>' +
+        '</section>' +
+        '<section class="card">' +
+          '<div class="set-row"><span class="set-name">Sabotage<span class="set-sub">Off means a clean race \u2014 obstacles only</span></span>' +
+            '<button class="toggle on"><i></i></button></div>' +
+          '<div class="cat-wrap">' + ['\uD83C\uDF4C Banana', '\u2744\uFE0F Freeze', '\uD83C\uDF2B\uFE0F Fog', '\uD83D\uDD00 Mix-up', '\uD83C\uDFAD Fake block', '\u26A1 Lightning'].map(function (c) {
+            return '<span class="cat on" style="font-size:14px">' + c + '</span>';
+          }).join('') + '</div>' +
+        '</section>' +
+        '<section class="card dashed" style="padding:14px;text-align:center">Every bro gets the same obstacles, in the same places.</section>' +
+      '</div>' +
+      '<div style="height:10px"></div>' +
+      '<button class="cta big">To the start line</button>' +
+    '</div>';
+  }
+
+  // ================================================================
+  // 7. The Race — 3, 2, 1
+  // ================================================================
+  function raceCount() {
+    var head = band('race', 'The Race', [], pill('1 / 3') + '<button class="round-btn small" style="background:#fff">' + I.mute + '</button>');
+    var body = '<div class="count-big"><span class="num">3</span>' +
+      '<div class="display" style="font-size:22px">Get those thumbs ready</div>' +
+      '<div class="muted">Left, right, left \u2014 and jump the junk.</div></div>' +
+      miniTrack(['rom', 'danny', 'maya', 'tomer', 'noa', 'gil'].map(function (k) {
+        return { k: k, at: 2 };
+      }), null);
+    return screen('', head, body);
+  }
+
+  // ---------- the mini track, shared by every race screen ----------
+  function miniTrack(rows, target) {
+    return '<section class="track">' + rows.map(function (r, i) {
+      var p = P[r.k];
+      var me = p.me;
+      return '<div class="tlane' + (me ? ' me' : '') + (r.k === target ? ' target' : '') + '">' +
+        '<span class="pos">' + (i + 1) + '</span>' +
+        '<span class="tname">' + (me ? 'You' : p.name) + '</span>' +
+        '<span class="rail"><span class="runner" style="inset-inline-start:' + r.at + '%">' + face(p, 26) + '</span></span>' +
+        '<span class="flag">' + I.flag + '</span>' +
+      '</div>';
+    }).join('') + '</section>';
+  }
+
+  // ================================================================
+  // 8. The Race — running, sabotage charged
+  // ================================================================
+  function raceRun() {
+    var head = band('race', 'The Race', [], pill('1 / 3') + '<button class="round-btn small" style="background:#fff">' + I.mute + '</button>');
+    var rows = [
+      { k: 'maya', at: 78 }, { k: 'rom', at: 61 }, { k: 'danny', at: 55 },
+      { k: 'tomer', at: 40 }, { k: 'noa', at: 33 }, { k: 'gil', at: 18 }
+    ];
+    var lane = '<div class="lane">' +
+      '<span class="meters">62 m left</span>' +
+      '<div class="ground"></div>' +
+      '<span class="hero-shadow"></span>' +
+      '<span class="hero">' + charImg('gym-bro', CROP_BIG) + '</span>' +
+      obst('crate', 58, 'Jump!') + obst('puddle', 92) +
+    '</div>';
+    var pads = '<div class="pads">' +
+      '<button class="pad run">' + I.shoeL + 'Left</button>' +
+      '<button class="pad run next">' + I.shoeR + 'Right<small>next</small></button>' +
+      '<button class="pad jump now">' + I.jump + 'Jump</button>' +
+    '</div>';
+    var sab = '<button class="sab ready"><span class="sab-fill" style="width:100%"></span>' +
+      '<span class="sab-icon">\uD83C\uDF4C</span>' +
+      '<span class="sab-text"><b class="sab-title">Banana \u2192 Maya</b>' +
+      '<span class="sab-sub">Tap a lane above to aim somewhere else</span></span>' +
+      '<span class="sab-stack"><i class="on"></i><i></i></span></button>';
+    var body = miniTrack(rows, 'maya') +
+      '<div class="row" style="justify-content:center"><span class="target-tag">' + I.bolt + 'Aiming at Maya \u2014 1st</span></div>' +
+      lane + sab + pads;
+    return screen('', head, body);
+  }
+  function obst(kind, left, cue) {
+    var art = {
+      crate: '<svg width="46" height="46" viewBox="0 0 46 46" aria-hidden="true"><rect x="5" y="14" width="36" height="28" rx="5" fill="#F4AC36" stroke="#2E211E" stroke-width="3.5"/><path d="M5 23h36M23 14v28" stroke="#2E211E" stroke-width="3"/></svg>',
+      rock: '<svg width="46" height="40" viewBox="0 0 46 40" aria-hidden="true"><path d="M7 36 Q4 22 16 14 Q28 4 38 16 Q46 26 39 36 Z" fill="#BFD9F7" stroke="#2E211E" stroke-width="3.5" stroke-linejoin="round"/><path d="M18 36 L24 22 L33 30" fill="none" stroke="#2E211E" stroke-width="2.6"/></svg>',
+      puddle: '<svg width="52" height="24" viewBox="0 0 52 24" aria-hidden="true"><path d="M4 18 Q10 8 26 9 Q44 10 48 18 Q40 22 26 22 Q10 22 4 18Z" fill="#4A97E8" stroke="#2E211E" stroke-width="3.2" stroke-linejoin="round"/></svg>'
+    }[kind];
+    return '<span class="obst" style="inset-inline-start:' + left + '%">' + art + '</span>' +
+      (cue ? '<span class="cue" style="inset-inline-start:' + (left - 4) + '%;inset-inline-end:auto">' + cue + '</span>' : '');
+  }
+
+  // ================================================================
+  // 9. The Race — you just got hit
+  // ================================================================
+  function raceHit() {
+    var head = band('race', 'The Race', [], pill('1 / 3') + '<button class="round-btn small" style="background:#fff">' + I.mute + '</button>');
+    var rows = [
+      { k: 'maya', at: 82 }, { k: 'danny', at: 66 }, { k: 'rom', at: 58 },
+      { k: 'tomer', at: 44 }, { k: 'noa', at: 36 }, { k: 'gil', at: 22 }
+    ];
+    var lane = '<div class="lane trip">' +
+      '<span class="hit-card">' + face(P.danny, 26) + 'Danny fogged you!</span>' +
+      '<span class="meters">68 m left</span>' +
+      '<div class="ground"></div>' +
+      '<span class="hero">' + charImg('gym-bro', CROP_BIG) + '</span>' +
+      obst('crate', 72) +
+      '<span class="fog">\uD83C\uDF2B\uFE0F Can\u2019t see a thing \u2014 3s</span>' +
+    '</div>';
+    var pads = '<div class="pads">' +
+      '<button class="pad run next">' + I.shoeL + 'Left<small>next</small></button>' +
+      '<button class="pad run">' + I.shoeR + 'Right</button>' +
+      '<button class="pad jump">' + I.jump + 'Jump</button>' +
+    '</div>';
+    var sab = '<button class="sab" disabled><span class="sab-fill" style="width:38%"></span>' +
+      '<span class="sab-icon" style="opacity:.4">' + I.bolt + '</span>' +
+      '<span class="sab-text"><b class="sab-title">Charging</b>' +
+      '<span class="sab-sub">Keep running. A clean jump fills it faster.</span></span>' +
+      '<span class="sab-stack"><i></i><i></i></span></button>';
+    var body = miniTrack(rows, 'danny') + lane + sab + pads;
+    return screen('', head, body);
+  }
+
+  // ================================================================
+  // 10. The Race — podium
+  // ================================================================
+  function racePodium() {
+    var head = band('race', 'The Race', ['maya'], pill('1 / 3') + '<button class="round-btn small" style="background:#fff">' + I.mute + '</button>');
+    var steps = [
+      { k: 'danny', place: 2, h: 66, c: 'var(--cream-2)', pts: 5 },
+      { k: 'maya', place: 1, h: 92, c: 'var(--orange)', pts: 7 },
+      { k: 'rom', place: 3, h: 48, c: 'var(--pink)', pts: 4 }
+    ];
+    var podium = '<div class="podium">' + steps.map(function (s) {
+      var p = P[s.k];
+      return '<div class="step">' + face(p, 46) + '<b>' + (p.me ? 'You' : p.name) + '</b>' +
+        '<span>' + s.pts + ' pts</span>' +
+        '<div class="block" style="height:' + s.h + 'px;background:' + s.c + '">' + s.place + '</div></div>';
+    }).join('') + '</div>';
+    var rest = ['tomer', 'noa', 'gil'].map(function (k, i) {
+      var p = P[k];
+      return '<div class="race-row"><span class="rr-pos">' + (i + 4) + '</span>' + face(p, 32) +
+        '<span class="rr-name">' + p.name + '</span><span class="rr-pts">' + (3 - i) + (3 - i === 1 ? ' pt' : ' pts') + '</span></div>';
+    }).join('');
+    var prizes = [
+      ['\uD83E\uDD38', 'The faceplant', 'Gil \u2014 5 trips'],
+      ['\uD83D\uDE08', 'The saboteur', 'Danny \u2014 4 hits landed'],
+      ['\uD83C\uDFAF', 'The target', 'Rom \u2014 took 5 of them']
+    ].map(function (a) {
+      return '<div class="award"><span class="emoji">' + a[0] + '</span>' +
+        '<span class="aw-text"><b class="aw-title">' + a[1] + '</b><span class="aw-sub">' + a[2] + '</span></span></div>';
+    }).join('');
+    var body = '<h1 class="display h1">Maya takes it</h1>' +
+      '<div class="muted">Race 1 of 3 \u2014 points carry over.</div>' +
+      podium +
+      '<div class="col" style="gap:8px">' + rest + '</div>' +
+      '<span class="set-name" style="font-size:15px">Prizes nobody asked for</span>' +
+      '<div class="col" style="gap:8px">' + prizes + '</div>' +
+      '<div class="grow"></div>' +
+      '<button class="cta">Next race</button>' +
+      '<button class="cta ghost">Back to the games</button>';
+    return screen('', head, body);
+  }
+
+  // ---------- lay the screens out ----------
+  var SCREENS = [
+    ['The room, with six games', 'The two new cards sit with the four that are live. Pictures only, no bros on them. (Shown full length \u2014 on a phone you scroll to it.)', roomScreen, 'tall'],
+    ['Most Likely To \u2014 host sets it up', 'Rounds, categories, and the three switches from the spec.', likelySettings, ''],
+    ['Most Likely To \u2014 question and vote', 'The question lives in the band. Votes are secret until the reveal.', function () { return likelyVote(false); }],
+    ['Most Likely To \u2014 locked in, waiting', 'Who is still out, and the reveal jumps the clock once everyone is in.', function () { return likelyVote(true); }],
+    ['Most Likely To \u2014 the reveal', 'Columns climb over each bro, the winner gets the crown, voters show below.', likelyReveal],
+    ['Most Likely To \u2014 titles of the night', 'The four titles from the spec, off the whole night\u2019s votes.', likelyTitles],
+    ['The Race \u2014 host sets it up', 'Track length, how many races, and sabotage on or off.', raceSettings],
+    ['The Race \u2014 3, 2, 1', 'Everyone starts together on the server\u2019s clock.', raceCount],
+    ['The Race \u2014 running', 'Mini track on top, your lane in the middle, thumbs at the bottom.', raceRun],
+    ['The Race \u2014 you just got hit', 'A one-second card names who did it. The pads never get covered.', raceHit],
+    ['The Race \u2014 podium and prizes', 'Three steps, the rest below, and the three joke prizes. (Shown full length \u2014 on a phone you scroll to the prizes.)', racePodium, 'tall']
+  ];
+
+  var out = SCREENS.map(function (s, i) {
+    return '<figure class="shot' + (s[3] ? ' ' + s[3] : '') + '"><figcaption><b>' + (i + 1) + '. ' + s[0] + '</b><span>' + s[1] + '</span></figcaption>' +
+      '<div class="phone" id="shot' + (i + 1) + '">' + s[2]() + '</div></figure>';
+  }).join('');
+  document.getElementById('sheet').innerHTML = out;
+})();

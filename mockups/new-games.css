@@ -1,0 +1,171 @@
+/* ======================================================================
+   Proposed CSS for the two new games (mockup stage).
+   Everything here follows the live design: flat white cards on cream,
+   3.5px ink outlines only where the live app uses them, no hard shadows,
+   Grandstander for display text and Rubik for the rest.
+   On approval these blocks move to the end of styles.css as-is.
+   ====================================================================== */
+
+/* ---------------------------------------------------------------- *
+ * Most Likely To
+ * ---------------------------------------------------------------- */
+
+/* The question, sitting in the coloured band under the title */
+.ask-card { position: relative; z-index: 2; margin-top: 16px; background: #fff; border-radius: 24px; padding: 16px 18px; }
+.ask-lead { display: block; font-size: 15px; font-weight: 600; color: var(--muted); }
+.ask-text { display: block; font-family: var(--display); font-weight: 800; font-size: 25px; line-height: 1.16; margin-top: 3px; }
+.ask-cat { position: absolute; top: -13px; inset-inline-start: 18px; background: var(--ink); color: #fff; border-radius: 99px; font-size: 12px; font-weight: 600; padding: 4px 11px; }
+
+/* Vote clock: a bar, not a ring, so it reads at a glance on a phone */
+.vclock { display: flex; align-items: center; gap: 12px; }
+.vclock .secs { font-family: var(--display); font-weight: 800; font-size: 24px; line-height: 1; min-width: 42px; }
+.vbar { flex: 1; height: 12px; border-radius: 99px; background: var(--cream-2); overflow: hidden; }
+.vbar i { display: block; height: 100%; border-radius: 99px; background: var(--ink); }
+.vclock.low .vbar i { background: var(--coral); }
+.vclock.low .secs { color: var(--coral); }
+
+/* Who you can vote for */
+.vgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.vt { display: flex; align-items: center; gap: 10px; border: 0; background: #fff; border-radius: 22px; padding: 10px; min-height: 74px; text-align: start; color: inherit; font: inherit; transition: transform .1s ease; }
+.vt:active:not(:disabled) { transform: scale(.97); }
+.vt .vt-text { min-width: 0; }
+.vt .nm { display: block; font-size: 17px; font-weight: 700; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vt .sub { display: block; font-size: 12px; font-weight: 400; color: var(--muted); margin-top: 1px; }
+.vt.on { background: var(--coral); box-shadow: 0 0 0 3px var(--cream), 0 0 0 6px var(--ink); }
+.vt.on .sub { color: var(--ink); }
+.vt:disabled { opacity: .45; }
+.vt.on:disabled { opacity: 1; }
+
+/* Waiting for the rest */
+.lock-note { display: inline-flex; align-items: center; gap: 8px; background: var(--ink); color: #fff; border-radius: 99px; padding: 9px 16px; font-size: 15px; font-weight: 600; }
+.still-out { display: flex; flex-wrap: wrap; gap: 8px; }
+.still-out .so { display: inline-flex; align-items: center; gap: 6px; background: #fff; border-radius: 99px; padding: 3px 12px 3px 3px; font-size: 14px; font-weight: 600; }
+
+/* The reveal: a column climbs above every character */
+.vchart { display: flex; align-items: flex-end; justify-content: center; gap: 8px; }
+.vcol { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.vcol .stack { width: 100%; height: 104px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 3px; }
+.vcol .vnum { font-family: var(--display); font-weight: 800; font-size: 19px; line-height: 1; }
+.vcol .col { width: 100%; max-width: 58px; min-height: 6px; border-radius: 12px 12px 0 0; background: var(--cream-2); animation: vgrow .45s cubic-bezier(.3, 1.3, .6, 1) both; }
+.vcol.win .col { background: var(--orange); }
+.vcol .vname { font-size: 12px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vcol.win .vname { font-weight: 700; }
+.vcol .vface { position: relative; display: inline-block; }
+.vcrown { position: absolute; top: -15px; inset-inline-start: 50%; margin-inline-start: -15px; animation: crown 1.6s ease-in-out infinite; }
+@keyframes vgrow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+.vcol .col { transform-origin: bottom; }
+
+/* The title of the round */
+.title-card { display: flex; flex-direction: column; align-items: center; gap: 6px; background: var(--orange); border-radius: 26px; padding: 16px; text-align: center; animation: popin .34s cubic-bezier(.3, 1.4, .6, 1); }
+.title-card .emoji { font-size: 34px; line-height: 1; }
+.title-card b { font-family: var(--display); font-weight: 800; font-size: 24px; line-height: 1.1; }
+.title-card .who { font-size: 15px; font-weight: 600; }
+
+/* Who voted for who, under each column */
+.voted-by { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; min-height: 20px; }
+.voted-by .vb { display: inline-flex; align-items: center; gap: 3px; background: var(--cream); border-radius: 99px; padding: 1px 7px 1px 1px; font-size: 11px; font-weight: 600; }
+
+/* End of the night */
+.award { display: flex; align-items: center; gap: 12px; background: #fff; border-radius: 22px; padding: 10px 14px 10px 10px; }
+.award .emoji { font-size: 26px; line-height: 1; flex: none; }
+.award .aw-text { min-width: 0; flex: 1; }
+.award .aw-title { display: block; font-size: 16px; font-weight: 700; line-height: 1.15; }
+.award .aw-sub { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+.award .aw-n { flex: none; background: var(--cream-2); border-radius: 99px; padding: 4px 11px; font-size: 14px; font-weight: 700; }
+.award.gold { background: var(--orange); }
+.award.gold .aw-sub { color: var(--ink); }
+.award.gold .aw-n { background: rgba(255, 255, 255, .55); }
+
+/* ---------------------------------------------------------------- *
+ * The Race
+ * ---------------------------------------------------------------- */
+
+/* Mini track: every lane, every bro, who you are aiming at */
+.track { background: #fff; border-radius: 22px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.tlane { position: relative; display: flex; align-items: center; gap: 8px; height: 38px; border-radius: 99px; padding: 0 8px; }
+.tlane.me { background: var(--cream-2); }
+.tlane.target { box-shadow: inset 0 0 0 2.5px var(--ink); }
+.tlane .pos { flex: none; width: 18px; font-size: 13px; font-weight: 700; color: var(--muted); text-align: center; }
+.tlane.me .pos { color: var(--ink); }
+.rail { position: relative; flex: 1; height: 100%; min-width: 0; }
+.rail::before { content: ""; position: absolute; inset-inline: 0; top: 50%; border-top: 3px dotted rgba(46, 33, 30, .2); }
+.rail .runner { position: absolute; top: 50%; transform: translate(-50%, -50%); }
+[dir="rtl"] .rail .runner { transform: translate(50%, -50%); }
+.tlane .flag { flex: none; display: inline-flex; }
+.tlane .tname { flex: none; width: 46px; font-size: 12px; font-weight: 600; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tlane.me .tname { color: var(--ink); font-weight: 700; }
+.target-tag { display: inline-flex; align-items: center; gap: 5px; background: var(--ink); color: #fff; border-radius: 99px; padding: 3px 10px; font-size: 12px; font-weight: 600; }
+
+/* Your own lane, big */
+.lane { position: relative; flex: 1; min-height: 190px; border-radius: 24px; overflow: hidden; background: linear-gradient(var(--cream-2) 0 62%, #fff 62% 100%); }
+.lane .ground { position: absolute; left: 0; right: 0; bottom: 0; height: 38%; border-top: 3.5px solid var(--ink); }
+.lane .ground::after { content: ""; position: absolute; top: 14px; left: 0; right: 0; border-top: 4px dashed rgba(46, 33, 30, .14); }
+.lane .hero { position: absolute; bottom: 30%; inset-inline-start: 44px; width: 112px; height: 110px; overflow: hidden; }
+.lane .hero.jump { bottom: 46%; }
+.lane .hero-shadow { position: absolute; bottom: calc(30% - 7px); inset-inline-start: 56px; width: 78px; height: 13px; border-radius: 50%; background: rgba(46, 33, 30, .16); }
+.lane .obst { position: absolute; bottom: 30%; display: block; }
+.lane .meters { position: absolute; top: 10px; inset-inline-end: 12px; background: var(--ink); color: #fff; border-radius: 99px; padding: 3px 11px; font-size: 13px; font-weight: 600; }
+.lane .cue { position: absolute; bottom: 52%; background: var(--orange); border: 2.5px solid var(--ink); border-radius: 99px; padding: 2px 10px; font-size: 12px; font-weight: 700; animation: nudge 1s ease-in-out infinite; }
+.lane .fog { position: absolute; inset: 0; background: rgba(191, 217, 247, .82); display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700; }
+.lane.trip .hero { transform: rotate(-18deg); }
+
+/* Controls */
+.pads { display: flex; gap: 10px; }
+.pad { flex: 1; min-height: 76px; border: 0; border-radius: 22px; background: #fff; color: var(--ink); font-family: var(--body); font-weight: 700; font-size: 17px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 6px; transition: transform .07s ease; }
+.pad:active:not(:disabled) { transform: scale(.96); }
+.pad small { font-size: 11px; font-weight: 400; color: var(--muted); }
+.pad.run.next { background: var(--mint); }
+.pad.jump { flex: 1.25; background: var(--orange); }
+.pad.jump.now { box-shadow: 0 0 0 3px var(--cream), 0 0 0 6px var(--ink); }
+
+/* The sabotage button and its meter */
+.sab { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 62px; border: 0; border-radius: 22px; background: #fff; padding: 8px 14px 8px 8px; text-align: start; color: inherit; font: inherit; overflow: hidden; }
+.sab .sab-fill { position: absolute; inset-inline-start: 0; top: 0; bottom: 0; background: var(--cream-2); }
+.sab > * { position: relative; }
+.sab .sab-icon { flex: none; width: 46px; height: 46px; border-radius: 50%; background: #fff; display: flex; align-items: center; justify-content: center; font-size: 24px; }
+.sab .sab-text { flex: 1; min-width: 0; }
+.sab .sab-title { display: block; font-size: 16px; font-weight: 700; line-height: 1.15; }
+.sab .sab-sub { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+.sab.ready { background: var(--coral); }
+.sab.ready .sab-fill { display: none; }
+.sab.ready .sab-icon { background: rgba(255, 255, 255, .6); }
+.sab.ready .sab-sub { color: var(--ink); }
+.sab .sab-stack { flex: none; display: flex; gap: 4px; }
+.sab .sab-stack i { width: 9px; height: 9px; border-radius: 50%; background: rgba(46, 33, 30, .22); }
+.sab .sab-stack i.on { background: var(--ink); }
+
+/* "Danny sabotaged you!" — one second, never blocks the pads */
+.hit-card { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 8px; background: var(--ink); color: #fff; border-radius: 99px; padding: 5px 14px 5px 5px; font-size: 14px; font-weight: 600; white-space: nowrap; animation: hitdrop .3s cubic-bezier(.3, 1.4, .6, 1); }
+@keyframes hitdrop { from { transform: translate(-50%, -24px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
+
+/* Countdown */
+.count-big { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+.count-big .num { font-family: var(--display); font-weight: 900; font-size: 140px; line-height: 1; animation: pulse 1s ease-in-out infinite; }
+
+/* Podium, in the softened game style */
+.game .podium .block { border: 0; border-radius: 18px 18px 0 0; font-family: var(--display); font-weight: 800; }
+.game .podium .step b { font-weight: 700; font-size: 15px; }
+.game .podium .step span { font-weight: 400; }
+.race-row { display: flex; align-items: center; gap: 10px; background: #fff; border-radius: 18px; padding: 8px 14px 8px 8px; }
+.race-row .rr-pos { flex: none; width: 24px; font-family: var(--display); font-weight: 800; font-size: 18px; text-align: center; }
+.race-row .rr-name { flex: 1; min-width: 0; font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.race-row .rr-pts { flex: none; background: var(--cream-2); border-radius: 99px; padding: 3px 11px; font-size: 14px; font-weight: 700; }
+
+/* Host settings shared by both games (inside .room-settings) */
+.set-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.set-row + .set-row { margin-top: 14px; }
+.set-row.stack { display: block; }
+.set-row.stack .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; width: 100%; margin-top: 8px; }
+.set-row .set-name { display: block; font-size: 16px; font-weight: 600; }
+.set-row .set-sub { display: block; font-size: 13px; font-weight: 400; color: var(--muted); margin-top: 1px; }
+.cat-wrap { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.cat { border: 0; border-radius: 99px; background: var(--cream-2); padding: 8px 14px; font-family: var(--body); font-size: 15px; font-weight: 600; color: var(--ink); }
+.cat.on { background: var(--ink); color: #fff; }
+.toggle { flex: none; width: 60px; height: 34px; border: 0; border-radius: 99px; background: var(--cream-2); padding: 3px; display: flex; }
+.toggle i { width: 28px; height: 28px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(46, 33, 30, .25); transition: transform .14s ease; }
+.toggle.on { background: var(--mint); }
+.toggle.on i { transform: translateX(26px); }
+[dir="rtl"] .toggle.on i { transform: translateX(-26px); }
+
+/* dashed notes keep their dashes inside the lobby settings */
+.room-settings .card.dashed { border: 2.5px dashed rgba(46, 33, 30, .32); background: transparent; color: var(--muted); font-weight: 400; }
