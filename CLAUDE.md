@@ -6,8 +6,7 @@ Notes for Claude (and anyone else) working on **Bros**, a site for live party ga
 
 - **Live:** https://bros-tyel.onrender.com (Render free plan, one instance).
 - **Deploys are manual.** Pushing to `main` does NOT deploy by itself, because the Render service was created from the public repo URL and has no GitHub webhook. After a push, the owner opens Render and runs **Manual Deploy → Deploy latest commit**. So treat a push to `main` as "going live" and only push there when the owner approves.
-- **On `main`:** the coral/cream design with 21 player characters, all six games, the yellow "?" how-to-play popup, English and Hebrew, and the latest Imposter changes (see below).
-- **Built, not yet deployed** (branch `claude/the-race`): **The Race**, the sixth game, and the Hebrew name change for Most Likely To. The owner still has to run Manual Deploy in Render for anything to go live.
+- **On `main`:** the coral/cream design with 21 player characters, all six games (including **The Race**), the yellow "?" how-to-play popup, English and Hebrew, and the latest Imposter changes (see below). The owner still has to run Manual Deploy in Render for the newest of it to be live.
 - **Open items:**
   - A *Scores* screen exists in the design (points per player across the night). The app has no scoring for it yet, so the owner needs to decide the rules first.
   - Guess Who is styled as a draft and waits for the owner's feedback.
