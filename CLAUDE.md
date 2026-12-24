@@ -1,12 +1,13 @@
 # CLAUDE.md
 
-Notes for Claude (and anyone else) working on **Bros**, a site for live party games. Everyone plays from their own phone in one shared room. See `README.md` for what each game does from the player's side.
+Notes for Claude (and anyone else) working on **BrozGamez** (called Bros until 2026-12-24), a site for live party games. Everyone plays from their own phone in one shared room. See `README.md` for what each game does from the player's side.
 
 ## Status (2026-12-24)
 
-- **Live:** https://bros-tyel.onrender.com (Render free plan, one instance).
+- **Live:** https://brozgamez.onrender.com (Render free plan, one instance). The older https://bros-tyel.onrender.com is a separate service with its own rooms.
 - **Deploys are manual.** Pushing to `main` does NOT deploy by itself, because the Render service was created from the public repo URL and has no GitHub webhook. After a push, the owner opens Render and runs **Manual Deploy → Deploy latest commit**. So treat a push to `main` as "going live" and only push there when the owner approves.
-- **On `main`:** the coral/cream design with 21 player characters, all six games (including **The Race**), the yellow "?" how-to-play popup, English and Hebrew, and the latest Imposter changes (see below). The owner still has to run Manual Deploy in Render for the newest of it to be live.
+- **On `main`:** the coral/cream design with 21 player characters, all five games, the yellow "?" how-to-play popup, English and Hebrew, the latest Imposter changes (see below), and **Most Likely To**, the fifth game. The owner still has to run Manual Deploy in Render for it to be live.
+- **Removed:** a sixth game, **The Race**, was built and taken out on 2026-12-24 because the owner didn't find it fun. Don't bring it back. The mockups in `mockups/` still show it.
 - **Open items:**
   - A *Scores* screen exists in the design (points per player across the night). The app has no scoring for it yet, so the owner needs to decide the rules first.
   - Guess Who is styled as a draft and waits for the owner's feedback.
@@ -60,16 +61,8 @@ Rooms live in memory, so run **one instance**. A restart closes every open room.
   - On the messy pile, only the current player can drag cards, and the drags show on every phone.
   - The winning card is highlighted.
 - **Guess Who** (id `whoami`): works with 2 players or more. Nobody is ever given a person they added themselves.
-- **The Race** (id `race`): needs 2 bros, and runs 8 at a time — the rest sit the heat out.
-  - **The phone runs the race; the server arbitrates.** Waiting for a round trip on every footstep would feel like mud, so each phone runs the physics itself at screen rate and reports its position about three times a second (`raceTick`). Those ticks are `quiet: true` handlers: they do not broadcast. A server timer pushes the standings to everyone every 400 ms instead, so 8 phones tapping do not cause 30 broadcasts a second.
-  - The server **caps** what a phone may claim: forwards only, and never faster than the top speed, halved while slowed and zero while frozen. So a tampered client cannot fly, and ignoring a sabotage on your own phone buys nothing.
-  - The server lays the track (`layTrack`) and sends it to every phone, so the hazards are identical and in the same places. There is nothing to hide in it.
-  - **Running is a rhythm, not a race of thumbs.** Alternating Left/Right fills the pace bar; pace decays, so about 2.3 taps a second holds it full. The bar runs past a drawn cap mark: taps beyond it are visibly wasted.
-  - **Two verbs.** Raised hazards (crate, rock, tyre, cone) mean jump; flat ones (puddle, oil) sit against one side and mean swerve. A fake block is see-through with a dashed edge — run through it; jumping it costs you.
-  - No tap can stall you: an early verb costs a little at most once every 500 ms, and a trip or a wrong foot leaves a floor under the pace. Without that you could hammer a pad and stop dead in front of a hazard, forever.
-  - Sabotage charges from distance covered, with a chunk for each clean hazard, so a bro who keeps tripping still gets one. Two in hand at most. Five kinds: banana, freeze, fog, fake block, lightning. The host can turn any of them off, or the lot.
-  - Points per heat are `runners - place + 1`, and one extra for the win. They add up over a series of 1, 3 or 5.
-- **Most Likely To** (id `likely`): needs 3 bros.
+- **Most Likely To** (id `likely`): needs 2 bros.
+  - With **exactly 2 players**, voting for yourself is always on (`selfVoteOn`), otherwise every round would be a 1-1 tie. The reveal says whether the two agree, nobody is crowned when they don't, and the end screen shows the agreed count instead of the titles that need a crowd.
   - Votes are **secret until the reveal**. `view()` sends `voted` (who has locked in) during the vote and the picks only once the step is `reveal`, so a phone cannot see them early.
   - The reveal fires as soon as everyone is in, or when the clock runs out.
   - A tie gives the title to everyone tied. A round nobody voted in does not count and is re-run with a new question; after **three silent rounds in a row the game ends**, so an abandoned room stops rescheduling its clock.
@@ -84,14 +77,8 @@ npm start            # http://localhost:3000
 PORT=3123 npm start
 ```
 
-`node test-likely.js` and `node test-race.js` check those two games' rules against
-`rooms.js` with a faked clock (29 and 46 checks, no dependencies, no runner). The other
-four games have no automated tests.
-
-The Race cannot be driven by Playwright's own `click`: its round trip is far slower than
-a thumb, so the runner never gets going. Dispatch the taps inside the page instead — a
-`setInterval` that clicks `.pad.foot.next` every 190 ms, and `.pad.act.now` once when its
-timing bar is high.
+`node test-likely.js` checks the Most Likely To rules against `rooms.js` with a faked
+clock (35 checks, no dependencies, no runner). Nothing else has automated tests.
 
 For everything else, drive several phone-sized browser pages against a local server with
 Playwright: create a room, have 3 more pages join, then play each game in English and

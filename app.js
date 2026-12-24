@@ -38,7 +38,7 @@
     const html = document.documentElement;
     html.lang = lang;
     html.dir = lang === 'he' ? 'rtl' : 'ltr';
-    document.title = T('Bros — game night on every phone');
+    document.title = T('BrozGamez — game night on every phone');
   }
   const FLAGS = {
     en: '<svg viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="16" fill="#fff"/><path d="M0 0h24v1.23H0zm0 2.46h24v1.23H0zm0 2.46h24v1.23H0zm0 2.46h24v1.23H0zm0 2.46h24v1.23H0zm0 2.46h24v1.23H0zm0 2.46h24V16H0z" fill="#C8102E"/><rect width="10.5" height="8.6" fill="#0A3161"/><g fill="#fff"><circle cx="2" cy="1.8" r=".55"/><circle cx="5.2" cy="1.8" r=".55"/><circle cx="8.4" cy="1.8" r=".55"/><circle cx="3.6" cy="4.3" r=".55"/><circle cx="6.8" cy="4.3" r=".55"/><circle cx="2" cy="6.8" r=".55"/><circle cx="5.2" cy="6.8" r=".55"/><circle cx="8.4" cy="6.8" r=".55"/></g></svg>',
@@ -65,12 +65,8 @@
     hearts: { name: '3 of Hearts', color: 'var(--pink)', icon: 'heart' },
     whoami: { name: 'Guess Who', color: 'var(--blue)', icon: 'who' },
     likely: { name: 'Most Likely To', color: 'var(--orange)', icon: 'vote' },
-    race: { name: 'The Race', color: 'var(--coral)', icon: 'flag' },
   };
-  const GAME_ORDER = ['imposter', 'charades', 'hearts', 'whoami', 'likely', 'race'];
-  const RACE_TRACKS = [['short', 'Short'], ['medium', 'Medium'], ['long', 'Long']];
-  const RACE_SERIES_CHOICES = [1, 3, 5];
-  const RACE_SABS = [['banana', '\uD83C\uDF4C'], ['freeze', '\u2744\uFE0F'], ['fog', '\uD83C\uDF2B\uFE0F'], ['fake', '\uD83C\uDFAD'], ['lightning', '\u26A1']];
+  const GAME_ORDER = ['imposter', 'charades', 'hearts', 'whoami', 'likely'];
   const LIKELY_ROUND_CHOICES = [5, 10, 15, 20];
   const LIKELY_SECOND_CHOICES = [10, 15, 30];
   const LIKELY_CATS = [
@@ -241,23 +237,6 @@
     }
     // Imposter makes no sounds at all, on purpose.
 
-    // The race simulation runs only while this phone is actually running.
-    const pr = prev && prev.race;
-    const nr = next.race;
-    if (!nr || nr.step !== 'run' || nr.watching || (nr.me && nr.me.done)) {
-      if (sim.on) raceStop();
-    } else if (!sim.on || !pr || pr.step !== 'run' || pr.heat !== nr.heat) {
-      raceStart(nr.heat);
-    } else if (nr.me) {
-      // the server is the one that knows how far I really am
-      if (Math.abs(nr.me.at - sim.at) > 6) sim.at = nr.me.at;
-    }
-    if (nr && pr && nr.step === 'podium' && pr.step === 'run') Sound.play('win');
-    if (nr && nr.me && nr.me.hitKind && (!pr || !pr.me || pr.me.hitKind !== nr.me.hitKind || pr.me.hitBy !== nr.me.hitBy)) {
-      Sound.play('miss');
-      if (navigator.vibrate) { try { navigator.vibrate([40, 60, 40]); } catch (e) { /* no buzz */ } }
-    }
-
     const ph = prev && prev.hearts;
     const nh = next.hearts;
     if (nh) {
@@ -369,11 +348,6 @@
     ask: '<path d="M8.5 8.5a3.5 3.5 0 1 1 5 3.2c-1 .5-1.5 1.2-1.5 2.3v.5"/><circle cx="12" cy="18.5" r=".6"/><circle cx="12" cy="12" r="10"/>',
     done: '<circle cx="12" cy="12" r="10"/><path d="M7 12.5l3.5 3.5L17 9"/>',
     crown: '<path d="M4 18h16M4 18l-1.2-9 5.2 4 4-7 4 7 5.2-4L20 18"/>',
-    flag: '<path d="M6 21V4"/><path d="M6 5h12v8H6z"/><path d="M6 9h12"/><path d="M12 5v8"/>',
-    jump: '<path d="M4 19h16"/><path d="M12 15V5"/><path d="M7 10l5-5 5 5"/>',
-    swerve: '<path d="M6 21v-7a6 6 0 016-6h6"/><path d="M15 4l5 4-5 4"/>',
-    shoe: '<path d="M3 17h10l5 3H3z"/><path d="M6 17V8"/>',
-    bolt: '<path d="M13 2 5 14h6l-1 8 9-12h-6z"/>',
   };
 
   // How-to-play steps for the "?" popup. Keep each step to a title and one or two short lines.
@@ -404,14 +378,8 @@
     likely: [
       { icon: 'ask', title: 'One question', text: 'Everyone sees the same question: who\u2019s most likely to\u2026' },
       { icon: 'vote', title: 'Vote in secret', text: 'Tap the bro who fits. Nobody sees your pick until the clock runs out.' },
-      { icon: 'score', title: 'The reveal', text: 'Votes pop up together. Most votes wins the title \u2014 a tie means everyone tied gets it.' },
-      { icon: 'crown', title: 'Titles of the night', text: 'After the last round, four titles go out from all the votes.' },
-    ],
-    race: [
-      { icon: 'shoe', title: 'Run the rhythm', text: 'Tap Left, Right, Left in time. Steady beats fast \u2014 the pace bar caps out either way.' },
-      { icon: 'jump', title: 'Two verbs', text: 'Jump what sticks up. Swerve round what lies flat. A see-through block is fake \u2014 run straight through.' },
-      { icon: 'bolt', title: 'Sabotage', text: 'Clean jumps charge your bolt. Tap a bro in the standings to aim, then fire.' },
-      { icon: 'flag', title: 'Points', text: 'First over the line takes the most. Points add up over the series.' },
+      { icon: 'score', title: 'The reveal', text: 'Votes pop up together. Most votes wins the title, and a tie counts for everyone tied. Only 2 bros? See if you agree.' },
+      { icon: 'crown', title: 'Titles of the night', text: 'After the last round, titles go out from all the votes.' },
     ],
   };
   const DIR_ICONS = { back: 1, next: 1, prev: 1 };
@@ -534,7 +502,7 @@
 
   function welcomeScreen() {
     return '<div class="screen welcome">' +
-      '<div class="welcome-top"><h1 class="welcome-logo">Bros</h1><p>' + T('Your friends. Your phones. Game on.') + '</p></div>' +
+      '<div class="welcome-top"><h1 class="welcome-logo">BrozGamez</h1><p>' + T('Your friends. Your phones. Game on.') + '</p></div>' +
       '<img class="welcome-art" src="/art/welcome-crew.svg" alt="' + T('Five friends in a group hug, with Bro in the middle') + '">' +
       '<div class="welcome-go"><button class="cta cream big" data-act="toJoin">' + T('Let\u2019s play') + '</button></div>' +
     '</div>';
@@ -625,16 +593,8 @@
       return { ok: true, hint: T('{bros} · {n} cards · {table}', { bros: plural(n, 'bro'), n: cards, table: r.settings.table === 'messy' ? T('messy pile') : T('rows') }) };
     }
     if (r.game === 'likely') {
-      const need = 3 - n;
-      if (need > 0) return { ok: false, hint: T('Need {more} to start', { more: plural(need, 'more bro') }) };
-      return { ok: true, hint: T('{bros} \u00B7 {n} rounds \u00B7 {cat}', { bros: plural(n, 'bro'), n: r.settings.likelyRounds, cat: esc(T(r.settings.likelyCat)) }) };
-    }
-    if (r.game === 'race') {
       if (n < 2) return { ok: false, hint: T('Need 1 more bro to start') };
-      const trackName = (id) => (RACE_TRACKS.find((o) => o[0] === id) || ['', id])[1];
-      const racers = Math.min(n, 8);
-      return { ok: true, hint: T('{bros} \u00B7 {track} \u00B7 {races}', {
-        bros: plural(racers, 'bro'), track: esc(T(trackName(r.settings.raceTrack))), races: plural(r.settings.raceSeries, 'race') }) };
+      return { ok: true, hint: T('{bros} \u00B7 {n} rounds \u00B7 {cat}', { bros: plural(n, 'bro'), n: r.settings.likelyRounds, cat: esc(T(r.settings.likelyCat)) }) };
     }
     if (r.game === 'whoami') {
       if (n < 2) return { ok: false, hint: T('Need 1 more bro to start') };
@@ -731,6 +691,8 @@
       const seg = (act, attr, opts, cur) => '<div class="seg">' + opts.map((o) =>
         '<button class="' + (cur === o[0] ? 'on' : '') + '" data-act="' + act + '" data-' + attr + '="' + o[0] + '">' + o[1] + '</button>').join('') + '</div>';
       const cat = LIKELY_CATS.find((c) => c[0] === st.likelyCat);
+      const duo = r.players.length === 2; // the server always allows self-votes then
+      const selfOn = duo || !!st.likelySelf;
       return '<section class="card flat col" style="padding:12px 14px;gap:12px">' +
           '<div class="set-row stack"><span class="set-name">' + T('Rounds') + '<span class="set-sub">' + T('Questions for the whole night') + '</span></span>' +
             seg('likelyRounds', 'rounds', LIKELY_ROUND_CHOICES.map((n) => [String(n), String(n)]), String(st.likelyRounds)) + '</div>' +
@@ -743,44 +705,10 @@
             '<button class="cat' + (st.likelyCat === c[0] ? ' on' : '') + '" data-act="likelyCat" data-cat="' + esc(c[0]) + '">' + esc(T(c[0])) + '</button>').join('') + '</div>' +
         '</section>' +
         '<section class="card flat col" style="padding:12px 14px;gap:12px">' +
-          '<div class="set-row"><span class="set-name">' + T('Vote for yourself') + '<span class="set-sub">' + T('Let a bro pick their own name') + '</span></span>' +
-            '<button class="toggle' + (st.likelySelf ? ' on' : '') + '" data-act="likelySelf" role="switch" aria-checked="' + !!st.likelySelf + '" aria-label="' + T('Vote for yourself') + '"><i></i></button></div>' +
+          '<div class="set-row"><span class="set-name">' + T('Vote for yourself') + '<span class="set-sub">' + T(duo ? 'Always on with 2 bros' : 'Let a bro pick their own name') + '</span></span>' +
+            '<button class="toggle' + (selfOn ? ' on' : '') + '" data-act="likelySelf" role="switch" aria-checked="' + selfOn + '"' + dis(duo) + ' aria-label="' + T('Vote for yourself') + '"><i></i></button></div>' +
           '<div class="set-row"><span class="set-name">' + T('Show who voted') + '<span class="set-sub">' + T('Names under each bro at the reveal') + '</span></span>' +
             '<button class="toggle' + (st.likelyVoters ? ' on' : '') + '" data-act="likelyVoters" role="switch" aria-checked="' + !!st.likelyVoters + '" aria-label="' + T('Show who voted') + '"><i></i></button></div>' +
-        '</section>';
-    }
-    if (r.game === 'race') {
-      const st = r.settings;
-      const trackName = (id) => (RACE_TRACKS.find((o) => o[0] === id) || ['', id])[1];
-      const sabNames = { banana: 'Banana', freeze: 'Freeze', fog: 'Fog', fake: 'Fake block', lightning: 'Lightning' };
-      if (!host) {
-        return '<section class="card flat col" style="padding:12px 14px;gap:6px">' +
-          '<span class="set-name">' + T('The Race') + '</span>' +
-          '<span class="set-sub">' + T('{track} track \u00B7 {races} \u00B7 {sab}', {
-            track: esc(T(trackName(st.raceTrack))), races: plural(st.raceSeries, 'race'),
-            sab: st.raceSab ? T('sabotage on') : T('clean race'),
-          }) + '</span>' +
-        '</section>';
-      }
-      return '<section class="card flat col" style="padding:12px 14px;gap:12px">' +
-          '<div class="set-row stack"><span class="set-name">' + T('Track') + '<span class="set-sub">' + T('Medium is about 35 seconds') + '</span></span>' +
-            '<div class="seg">' + RACE_TRACKS.map((o) =>
-              '<button class="' + (st.raceTrack === o[0] ? 'on' : '') + '" data-act="raceTrack" data-track="' + o[0] + '">' + esc(T(o[1])) + '</button>').join('') + '</div></div>' +
-          '<div class="set-row stack"><span class="set-name">' + T('Races') + '<span class="set-sub">' + T('Points add up over the series') + '</span></span>' +
-            '<div class="seg">' + RACE_SERIES_CHOICES.map((n) =>
-              '<button class="' + (st.raceSeries === n ? 'on' : '') + '" data-act="raceSeries" data-races="' + n + '">' + n + '</button>').join('') + '</div></div>' +
-        '</section>' +
-        '<section class="card flat col" style="padding:12px 14px;gap:8px">' +
-          '<div class="set-row"><span class="set-name">' + T('Sabotage') + '<span class="set-sub">' + T('Off means a clean race \u2014 hazards only') + '</span></span>' +
-            '<button class="toggle' + (st.raceSab ? ' on' : '') + '" data-act="raceSab" role="switch" aria-checked="' + !!st.raceSab + '" aria-label="' + T('Sabotage') + '"><i></i></button></div>' +
-          (st.raceSab
-            ? '<div class="cat-wrap">' + RACE_SABS.map((k) =>
-                '<button class="cat' + (st.raceSabs.indexOf(k[0]) >= 0 ? ' on' : '') + '" data-act="raceSabKind" data-kind="' + k[0] + '">' + k[1] + ' ' + esc(T(sabNames[k[0]])) + '</button>').join('') + '</div>'
-            : '') +
-        '</section>' +
-        '<section class="card flat dashed" style="padding:12px 14px;text-align:center;font-size:14px">' +
-          T('Same hazards for everyone, in the same places.') + '<br>' +
-          T('Up to 8 bros in a race \u2014 the rest watch this one out.') +
         '</section>';
     }
     if (r.game === 'whoami') {
@@ -814,10 +742,9 @@
     "charades": "<svg aria-hidden=\"true\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 164 150\"><path d=\"M52 16 H112 Q124 16 124 28 V48 Q124 60 112 60 H90 L80 72 L76 60 H52 Q40 60 40 48 V28 Q40 16 52 16Z\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.5\" stroke-linejoin=\"round\"/><text x=\"82\" y=\"49\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"31\" fill=\"#2E211E\">BLA</text><path d=\"M46 68L118 10\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"13\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M46 68L118 10\" fill=\"none\" stroke=\"#F2614C\" stroke-width=\"6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><g transform=\"translate(38 104) scale(1 1) rotate(-14)\"><path d=\"M-9 -4L-15 -25M-2 -8L-4 -31M6 -8L8 -29M13 -2L20 -20M-12 8L-25 -1\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"19\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><circle cx=\"1\" cy=\"6\" r=\"20\" fill=\"#2E211E\"/><path d=\"M-9 -4L-15 -25M-2 -8L-4 -31M6 -8L8 -29M13 -2L20 -20M-12 8L-25 -1\" fill=\"none\" stroke=\"#fff\" stroke-width=\"10.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><circle cx=\"1\" cy=\"6\" r=\"15.5\" fill=\"#fff\"/><path d=\"M-15 19 H17 V34 H-15Z\" fill=\"#F2614C\" stroke=\"#2E211E\" stroke-width=\"4.5\" stroke-linejoin=\"round\"/><path d=\"M-5 4v8M2 3v9M9 4v8\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /></g><g transform=\"translate(126 104) scale(-1 1) rotate(-14)\"><path d=\"M-9 -4L-15 -25M-2 -8L-4 -31M6 -8L8 -29M13 -2L20 -20M-12 8L-25 -1\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"19\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><circle cx=\"1\" cy=\"6\" r=\"20\" fill=\"#2E211E\"/><path d=\"M-9 -4L-15 -25M-2 -8L-4 -31M6 -8L8 -29M13 -2L20 -20M-12 8L-25 -1\" fill=\"none\" stroke=\"#fff\" stroke-width=\"10.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><circle cx=\"1\" cy=\"6\" r=\"15.5\" fill=\"#fff\"/><path d=\"M-15 19 H17 V34 H-15Z\" fill=\"#F2614C\" stroke=\"#2E211E\" stroke-width=\"4.5\" stroke-linejoin=\"round\"/><path d=\"M-5 4v8M2 3v9M9 4v8\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /></g><path d=\"M8 76L2 70M6 92H-1M156 76L162 70M158 92H165M82 94V84M70 98L64 91M94 98L100 91\" fill=\"none\" stroke=\"#fff\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /></svg>",
     "hearts": "<svg aria-hidden=\"true\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 164 150\"><g transform=\"translate(42 84) rotate(-24)\"><rect x=\"-26\" y=\"-35\" width=\"52\" height=\"70\" rx=\"10\" fill=\"#9C90EE\" stroke=\"#2E211E\" stroke-width=\"4.500\"/><rect x=\"-18\" y=\"-27\" width=\"36\" height=\"54\" rx=\"6\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"2.500\"/><path d=\"M0 14 C-22 -2 -17 -17 -8 -17 Q-2 -17 0 -10 Q2 -17 8 -17 C17 -17 22 -2 0 14Z\" transform=\"scale(.6)\" fill=\"#2E211E\"/></g><g transform=\"translate(122 84) rotate(24)\"><rect x=\"-26\" y=\"-35\" width=\"52\" height=\"70\" rx=\"10\" fill=\"#4A97E8\" stroke=\"#2E211E\" stroke-width=\"4.500\"/><rect x=\"-18\" y=\"-27\" width=\"36\" height=\"54\" rx=\"6\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"2.500\"/><path d=\"M0 14 C-22 -2 -17 -17 -8 -17 Q-2 -17 0 -10 Q2 -17 8 -17 C17 -17 22 -2 0 14Z\" transform=\"scale(.6)\" fill=\"#2E211E\"/></g><g transform=\"translate(82 74) scale(1.3)\"><g transform=\"translate(0 0) rotate(0)\"><rect x=\"-26\" y=\"-35\" width=\"52\" height=\"70\" rx=\"10\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.500\"/><text x=\"-15\" y=\"-15\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"18\" fill=\"#2E211E\">3</text><path d=\"M0 14 C-22 -2 -17 -17 -8 -17 Q-2 -17 0 -10 Q2 -17 8 -17 C17 -17 22 -2 0 14Z\" transform=\"translate(3 -20) scale(.52)\" fill=\"#E8394A\"/><path d=\"M0 14 C-22 -2 -17 -17 -8 -17 Q-2 -17 0 -10 Q2 -17 8 -17 C17 -17 22 -2 0 14Z\" transform=\"translate(3 1) scale(.52)\" fill=\"#E8394A\"/><path d=\"M0 14 C-22 -2 -17 -17 -8 -17 Q-2 -17 0 -10 Q2 -17 8 -17 C17 -17 22 -2 0 14Z\" transform=\"translate(3 22) scale(.52 -.52)\" fill=\"#E8394A\"/></g></g></svg>",
     "whoami": "<svg aria-hidden=\"true\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 164 150\"><g transform=\"translate(82 78) rotate(-5)\"><rect x=\"-44\" y=\"-54\" width=\"88\" height=\"112\" rx=\"8\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.500\"/><rect x=\"-34\" y=\"-44\" width=\"68\" height=\"70\" rx=\"4\" fill=\"#FFD98A\" stroke=\"#2E211E\" stroke-width=\"3\"/><path d=\"M-28 25 C-28 6 -14 4 -9 2 C-22 -8 -20 -34 0 -34 C20 -34 22 -8 9 2 C14 4 28 6 28 25Z\" fill=\"#2E211E\"/><text x=\"0\" y=\"1\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"34\" fill=\"#fff\">?</text><path d=\"M-22 42H22\" fill=\"none\" stroke=\"#CDBFB4\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /></g><g transform=\"translate(86 22) rotate(-5)\"><rect x=\"-19\" y=\"-9\" width=\"38\" height=\"17\" fill=\"#F2614C\" stroke=\"#2E211E\" stroke-width=\"3.500\"/></g><g transform=\"rotate(-14 20 66)\"><text x=\"20\" y=\"66\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"36\" fill=\"#fff\">?</text></g><g transform=\"rotate(14 146 98)\"><text x=\"146\" y=\"98\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"42\" fill=\"#fff\">?</text></g></svg>",
-    "likely": "<svg aria-hidden=\"true\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 164 150\"><g transform=\"rotate(-9 86 56)\"><rect x=\"58\" y=\"16\" width=\"56\" height=\"44\" rx=\"8\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.5\"/><path d=\"M70 38 l7 8 l16 -19\" fill=\"none\" stroke=\"#F2614C\" stroke-width=\"6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g><rect x=\"30\" y=\"64\" width=\"104\" height=\"66\" rx=\"14\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.5\"/><rect x=\"54\" y=\"76\" width=\"56\" height=\"11\" rx=\"5.5\" fill=\"#2E211E\"/><path d=\"M48 104 v14 M62 100 v18 M76 104 v14\" stroke=\"#2E211E\" stroke-width=\"4\" stroke-linecap=\"round\"/><path d=\"M96 112 l7 7 l14 -16\" fill=\"none\" stroke=\"#5CCBA6\" stroke-width=\"5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M14 42 L14 20 L26 30 L35 14 L44 30 L56 20 L56 42 Z\" fill=\"#F4AC36\" stroke=\"#2E211E\" stroke-width=\"4.5\" stroke-linejoin=\"round\"/></svg>",
-    "race": "<svg aria-hidden=\"true\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 164 150\"><path d=\"M110 128 L110 20\" stroke=\"#2E211E\" stroke-width=\"5\" stroke-linecap=\"round\"/><path d=\"M110 22 h42 v30 h-42z\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.5\" stroke-linejoin=\"round\"/><path d=\"M110 22h10.5v10H110zm21 0h10.5v10H131zm-10.5 10H131v10h-10.5zM110 42h10.5v10H110zm21 0h10.5v10H131z\" fill=\"#2E211E\"/><path d=\"M22 110 h86\" stroke=\"#2E211E\" stroke-width=\"4.5\" stroke-linecap=\"round\"/><path d=\"M14 84 h28 M10 98 h22\" stroke=\"#2E211E\" stroke-width=\"4.5\" stroke-linecap=\"round\" opacity=\".5\"/><g transform=\"translate(56 104) rotate(-6)\"><path d=\"M-20 4 Q-14 -14 2 -16 Q-4 -2 16 2 Q2 12 -20 4 Z\" fill=\"#F4AC36\" stroke=\"#2E211E\" stroke-width=\"4\" stroke-linejoin=\"round\"/><path d=\"M2 -16 Q10 -20 14 -14\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"4\" stroke-linecap=\"round\"/></g></svg>"
+    "likely": "<svg aria-hidden=\"true\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 164 150\"><g transform=\"rotate(-9 86 56)\"><rect x=\"58\" y=\"16\" width=\"56\" height=\"44\" rx=\"8\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.5\"/><path d=\"M70 38 l7 8 l16 -19\" fill=\"none\" stroke=\"#F2614C\" stroke-width=\"6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g><rect x=\"30\" y=\"64\" width=\"104\" height=\"66\" rx=\"14\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.5\"/><rect x=\"54\" y=\"76\" width=\"56\" height=\"11\" rx=\"5.5\" fill=\"#2E211E\"/><path d=\"M48 104 v14 M62 100 v18 M76 104 v14\" stroke=\"#2E211E\" stroke-width=\"4\" stroke-linecap=\"round\"/><path d=\"M96 112 l7 7 l14 -16\" fill=\"none\" stroke=\"#5CCBA6\" stroke-width=\"5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M14 42 L14 20 L26 30 L35 14 L44 30 L56 20 L56 42 Z\" fill=\"#F4AC36\" stroke=\"#2E211E\" stroke-width=\"4.5\" stroke-linejoin=\"round\"/></svg>"
   };
-  const GAME_LINES = { imposter: 'One of you is faking', charades: 'Act, no talking', hearts: 'Draw it and win', whoami: 'Who did you get?', likely: 'Vote for a bro', race: 'Run, jump, sabotage' };
+  const GAME_LINES = { imposter: 'One of you is faking', charades: 'Act, no talking', hearts: 'Draw it and win', whoami: 'Who did you get?', likely: 'Vote for a bro' };
 
   function roomPlayers() {
     const r = state.room;
@@ -1677,7 +1604,7 @@
     // Everyone who got a vote, biggest first; nobody with zero clutters the chart.
     const cols = r.tally.map((t) => {
       const pl = player(t.id);
-      const win = r.winners.includes(t.id);
+      const win = r.agree !== false && r.winners.includes(t.id); // 2 bros who disagree: no crown
       const voters = r.votes ? Object.keys(r.votes).filter((v) => r.votes[v] === t.id) : [];
       return '<div class="vcol' + (win ? ' win' : '') + '">' +
         '<span class="vnum">' + t.n + '</span>' +
@@ -1689,13 +1616,18 @@
       '</div>';
     }).join('');
     const who = r.winners.map((id) => esc(nameOf(id)));
-    const title = r.winners.length > 1
+    const iWon = r.winners[0] === state.me.id;
+    const title = r.agree === false
+      ? T('You two don\u2019t agree!')
+      : r.agree
+      ? (iWon ? T('You both agree: it\u2019s you!') : T('You both agree: {name}', { name: who[0] || '' }))
+      : r.winners.length > 1
       ? T('It\u2019s a tie: {names}', { names: who.join(' + ') })
-      : r.winners[0] === state.me.id
+      : iWon
         ? T('That\u2019s you!')
         : T('{name} takes it', { name: who[0] || '' });
-    return '<div class="title-card"><span class="emoji">\uD83D\uDC51</span><b>' + title + '</b>' +
-        '<span class="who">' + T('{n} of {total} votes', { n: top, total: r.total }) + '</span></div>' +
+    return '<div class="title-card"><span class="emoji">' + (r.agree === false ? '\uD83D\uDE05' : '\uD83D\uDC51') + '</span><b>' + title + '</b>' +
+        (r.agree === false ? '' : '<span class="who">' + T('{n} of {total} votes', { n: top, total: r.total }) + '</span>') + '</div>' +
       '<div class="vchart">' + cols + '</div>' +
       '<div class="grow"></div>' +
       (state.me.isHost
@@ -1711,8 +1643,18 @@
         '<span class="aw-text"><b class="aw-title">' + title + (won ? ' \u00B7 ' + res.ids.map((id) => esc(nameOf(id))).join(' + ') : '') + '</b>' +
         '<span class="aw-sub">' + (won ? sub : T('nobody stood out tonight')) + '</span></span></div>';
     };
-    const awards = [
-      award('\uD83C\uDFC6', T('Pick of the night'), t.pick, T('{votes} all night', { votes: plural(t.pick.n, 'vote') }), true),
+    const pick = award('\uD83C\uDFC6', T('Pick of the night'), t.pick, T('{votes} all night', { votes: plural(t.pick.n, 'vote') }), true);
+    // Two bros: the other titles need a crowd, so show how often they agreed instead.
+    const duo = lk.duo;
+    const rate = duo && duo.both ? duo.same / duo.both : 0;
+    const match = duo && duo.both
+      ? '<div class="award"><span class="emoji">\uD83E\uDDE0</span><span class="aw-text"><b class="aw-title">' +
+          T('You agreed on {a} of {b}', { a: duo.same, b: duo.both }) + '</b><span class="aw-sub">' +
+          T(rate >= 0.7 ? 'Same brain, two phones' : rate >= 0.4 ? 'You kind of know each other' : 'Have you two even met?') +
+        '</span></span></div>'
+      : '';
+    const awards = duo ? match + pick : [
+      pick,
       award('\uD83D\uDC7B', T('The invisible one'), t.invisible, t.invisible.n ? T('only {votes}', { votes: plural(t.invisible.n, 'vote') }) : T('never got a single vote'), false),
       award('\uD83E\uDD1D', T('The loyal one'), t.loyal, T('picked the same bro {times}', { times: plural(t.loyal.n, 'time') }), false),
       award('\uD83D\uDE43', T('The odd one out'), t.odd, T('went against the room {times}', { times: plural(t.odd.n, 'time') }), false),
@@ -1728,7 +1670,7 @@
       '<div class="col" style="gap:6px">' + scores + '</div>' +
       '<div class="grow"></div>' +
       (state.me.isHost
-        ? '<button class="cta" data-act="likelyAgain">' + T('Play again') + '</button><button class="cta ghost" data-act="toLobby">' + T('Back to the games') + '</button>'
+        ? '<button class="cta" data-act="likelyAgain">' + T('Play again') + '</button><button class="cta ghost" data-act="toLobbyNow">' + T('Back to the games') + '</button>'
         : waitingDots(T('Waiting for the host\u2026')));
   }
 
@@ -1744,391 +1686,6 @@
     return gameScreen('', head, ask + body);
   }
 
-  // ---------- The Race ----------
-  // The server lays out the track and owns the standings, the clock and sabotage.
-  // Everything between taps runs here, on your own phone, at the screen's own rate:
-  // waiting for a round trip on every footstep would make running feel like mud.
-
-  const RACE_TOP_SPEED = 8;        // metres a second at full pace
-  const RACE_PACE_MAX = 1.2;       // you can tap past full pace; it just buys nothing
-  const RACE_PACE_GAIN = 0.22;     // one footstep, in step
-  const RACE_PACE_DROP = 0.5;      // pace lost per second when you stop tapping
-  const RACE_WINDOW = 3.6;         // metres either side of a hazard where a verb counts
-  const RACE_TICK_MS = 320;        // how often we tell the server where we are
-
-  const sim = {
-    on: false,
-    at: 0,            // metres
-    pace: 0,
-    foot: 'l',        // the foot that goes next
-    last: 0,          // timestamp of the last frame
-    stumbleUntil: 0,
-    earlyAt: 0,       // last tap that came in before the hazard was close enough
-    cleared: {},      // hazard index -> 'clean' | 'hit'
-    flash: null,      // { text, kind, until }
-    sentAt: 0,
-    clean: 0,         // clean hazards not yet reported
-    frame: null,
-    heat: 0,
-  };
-
-  function raceObstacles() {
-    return (state && state.race && state.race.obstacles) || [];
-  }
-
-  // The hazard you are running at: the next one you have not dealt with.
-  function raceNext() {
-    const obs = raceObstacles();
-    for (let i = 0; i < obs.length; i++) {
-      if (sim.cleared[i]) continue;
-      if (obs[i].at > sim.at - RACE_WINDOW) return { i, o: obs[i], gap: obs[i].at - sim.at };
-    }
-    return null;
-  }
-
-  function raceStop() {
-    sim.on = false;
-    if (sim.frame) cancelAnimationFrame(sim.frame);
-    sim.frame = null;
-  }
-
-  function raceStart(heat) {
-    raceStop();
-    sim.on = true;
-    sim.at = 0;
-    sim.pace = 0;
-    sim.foot = 'l';
-    sim.last = performance.now();
-    sim.stumbleUntil = 0;
-    sim.earlyAt = 0;
-    sim.cleared = {};
-    sim.flash = null;
-    sim.sentAt = 0;
-    sim.clean = 0;
-    sim.heat = heat;
-    sim.frame = requestAnimationFrame(raceFrame);
-  }
-
-  function raceSay(text, kind) {
-    sim.flash = { text, kind, until: performance.now() + 900 };
-  }
-
-  function raceFrame(ms) {
-    if (!sim.on) return;
-    sim.frame = requestAnimationFrame(raceFrame);
-    const rc = state && state.race;
-    if (!rc || rc.step !== 'run' || !rc.me || rc.me.done) { raceStop(); render(); return; }
-    const dt = Math.min(0.1, Math.max(0, (ms - sim.last) / 1000));
-    sim.last = ms;
-
-    sim.pace = Math.max(0, sim.pace - RACE_PACE_DROP * dt);
-    let speed = RACE_TOP_SPEED * Math.min(1, sim.pace);
-    if (ms < sim.stumbleUntil) speed *= 0.35;
-    if (rc.me.frozenFor > 0) speed = 0;
-    else if (rc.me.slowedFor > 0) speed *= 0.5;
-
-    const before = sim.at;
-    sim.at = Math.min(rc.length, sim.at + speed * dt);
-
-    // a hazard you ran straight into without doing anything about it
-    const obs = raceObstacles();
-    for (let i = 0; i < obs.length; i++) {
-      if (sim.cleared[i]) continue;
-      if (before <= obs[i].at && sim.at > obs[i].at) {
-        if (obs[i].fake) { sim.cleared[i] = 'clean'; sim.clean += 1; raceSay(T('Fake \u2014 ran right through'), 'good'); }
-        else raceTrip(i, ms);
-      }
-    }
-    if (sim.flash && ms > sim.flash.until) sim.flash = null;
-
-    if (sim.at >= rc.length) { raceTell(true); raceStop(); render(); return; }
-    if (ms - sim.sentAt > RACE_TICK_MS) raceTell(false);
-    renderRace();
-  }
-
-  function raceTrip(i, ms) {
-    sim.cleared[i] = 'hit';
-    sim.pace = Math.min(sim.pace, 0.3);
-    sim.stumbleUntil = ms + 700;
-    raceSay(T('Ouch!'), 'bad');
-    if (navigator.vibrate) { try { navigator.vibrate(60); } catch (e) { /* no buzz */ } }
-  }
-
-  // Tell the server where we are. Ticks are quiet on the server: it pushes the
-  // standings to everyone on its own clock instead of once per tap.
-  function raceTell(force) {
-    sim.sentAt = performance.now();
-    const clean = sim.clean;
-    sim.clean = 0;
-    send('raceTick', { at: Math.round(sim.at * 10) / 10, clean: clean > 0 });
-    if (force) { /* the finish is worth an immediate push */ }
-  }
-
-  function raceStep(foot) {
-    const rc = state && state.race;
-    if (!sim.on || !rc || rc.step !== 'run') return;
-    if (rc.me && rc.me.frozenFor > 0) return;
-    if (foot === sim.foot) {
-      sim.pace = Math.min(RACE_PACE_MAX, sim.pace + RACE_PACE_GAIN);
-      sim.foot = foot === 'l' ? 'r' : 'l';
-    } else {
-      sim.pace = Math.max(0.15, sim.pace - 0.1); // out of step: no gain, but you keep jogging
-    }
-  }
-
-  function raceVerb(verb) {
-    const rc = state && state.race;
-    if (!sim.on || !rc || rc.step !== 'run') return;
-    const next = raceNext();
-    if (!next || Math.abs(next.gap) > RACE_WINDOW) {
-      // One early tap costs a little. Mashing the pad costs no more than that, so
-      // nobody can hammer themselves to a standstill in front of a hazard.
-      const ms = performance.now();
-      if (ms - sim.earlyAt > 500) { sim.earlyAt = ms; sim.pace = Math.max(0.2, sim.pace - 0.12); }
-      raceSay(T('Too early'), 'bad');
-      return;
-    }
-    if (next.o.fake) {
-      sim.cleared[next.i] = 'hit';
-      sim.pace = Math.min(sim.pace, 0.5);
-      raceSay(T('It was fake!'), 'bad');
-      return;
-    }
-    if (next.o.verb === verb) {
-      sim.cleared[next.i] = 'clean';
-      sim.clean += 1;
-      sim.pace = Math.min(RACE_PACE_MAX, sim.pace + 0.08);
-      raceSay(Math.abs(next.gap) < 1.6 ? T('PERFECT') : T('Clear!'), 'good');
-    } else {
-      raceTrip(next.i, performance.now());
-    }
-  }
-
-  // ---------- the race screens ----------
-
-  function raceBand(rc) {
-    return gameBand('race', T('The Race'),
-      rc.step === 'podium' || rc.step === 'series' ? (rc.result || []).slice(0, 1).map((r) => r.id) : [],
-      '<span class="round-pill">' + T('{a} / {b}', { a: rc.heat, b: rc.heats }) + '</span>' + muteButton());
-  }
-
-  function raceStandings(rc) {
-    const target = rc.me && rc.me.target;
-    return '<section class="standings">' + rc.standings.map((r, i) => {
-      const p = player(r.id);
-      if (!p) return '';
-      const me = r.id === state.me.id;
-      const pct = Math.min(100, Math.round((r.at / rc.length) * 100));
-      return '<button class="st' + (me ? ' me' : '') + (r.id === target ? ' target' : '') + (r.done ? ' home' : '') + '"' +
-        (rc.sabOn && !me && !r.done ? ' data-act="raceAim" data-id="' + esc(r.id) + '"' : ' disabled') + '>' +
-        '<span class="pos">' + (r.place || i + 1) + '</span>' + face(p, 24) +
-        '<span class="nm"><bdi>' + (me ? T('You') : esc(p.name)) + '</bdi></span>' +
-        '<span class="prog"><i style="width:' + pct + '%"></i></span>' +
-        (r.id === target ? '<span class="aim">\u25C0</span>' : '') +
-      '</button>';
-    }).join('') + '</section>';
-  }
-
-  const RACE_OBST = {
-    crate: '<svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><rect x="9" y="12" width="43" height="43" rx="6" fill="#1C1412" opacity=".45"/><rect x="5" y="5" width="43" height="43" rx="6" fill="#C98B4B" stroke="#2E211E" stroke-width="3.2"/><path d="M5 19h43M5 34h43" stroke="#A3692E" stroke-width="2.6"/><path d="M11 5v43M42 5v43" stroke="#A3692E" stroke-width="2" opacity=".45"/><g stroke="#6B5A54" stroke-width="4" fill="none" stroke-linecap="round"><path d="M5 14V11a6 6 0 016-6h3"/><path d="M48 14V11a6 6 0 00-6-6h-3"/><path d="M5 39v3a6 6 0 006 6h3"/><path d="M48 39v3a6 6 0 01-6 6h-3"/></g></svg>',
-    rock: '<svg width="58" height="50" viewBox="0 0 58 50" aria-hidden="true"><path d="M12 36 Q7 21 20 13 Q34 5 46 14 Q57 24 48 38 Q36 49 21 46 Q13 43 12 36Z" fill="#1C1412" opacity=".4"/><path d="M9 32 Q4 17 17 9 Q31 1 43 10 Q54 20 45 34 Q33 45 18 42 Q10 39 9 32Z" fill="#8E99A6" stroke="#2E211E" stroke-width="3.2"/><path d="M9 32 L23 19 L31 29 L20 42 Q10 39 9 32Z" fill="#6C7785"/><path d="M23 19 L36 11 L44 21 L31 29Z" fill="#B9C6D6"/><path d="M23 19 L31 29 L44 21M31 29 L20 42" fill="none" stroke="#2E211E" stroke-width="2.2" stroke-linejoin="round"/></svg>',
-    tyre: '<svg width="52" height="52" viewBox="0 0 52 52" aria-hidden="true"><circle cx="27" cy="28" r="20" fill="#1C1412" opacity=".42"/><circle cx="24" cy="24" r="20" fill="#3A3330" stroke="#2E211E" stroke-width="3"/><g stroke="#17110F" stroke-width="3.4" stroke-linecap="round"><path d="M35 24h7M32 32l4.6 4.6M24 35v7M16 32l-4.6 4.6M13 24H6M16 16l-4.6-4.6M24 13V6M32 16l4.6-4.6"/></g><circle cx="24" cy="24" r="9.5" fill="#6B5A54" stroke="#2E211E" stroke-width="2.4"/><circle cx="24" cy="24" r="4" fill="#3A3330"/></svg>',
-    cone: '<svg width="50" height="50" viewBox="0 0 50 50" aria-hidden="true"><rect x="8" y="10" width="38" height="38" rx="8" fill="#1C1412" opacity=".42"/><rect x="4" y="4" width="38" height="38" rx="8" fill="#C4472A" stroke="#2E211E" stroke-width="3"/><circle cx="23" cy="23" r="13.5" fill="#F2614C" stroke="#2E211E" stroke-width="2.4"/><circle cx="23" cy="23" r="9" fill="#F6EFE6" stroke="#2E211E" stroke-width="2.2"/><circle cx="23" cy="23" r="4.2" fill="#F2614C" stroke="#2E211E" stroke-width="2"/></svg>',
-    puddle: '<svg width="72" height="46" viewBox="0 0 72 46" aria-hidden="true"><path d="M13 32 Q9 16 30 12 Q54 7 65 18 Q75 29 56 40 Q31 48 18 41 Q11 38 13 32Z" fill="#1C1412" opacity=".35"/><path d="M10 28 Q6 12 27 8 Q51 3 62 14 Q72 25 53 36 Q28 44 15 37 Q8 34 10 28Z" fill="#2F6FB8" stroke="#2E211E" stroke-width="3"/><path d="M17 26 Q15 16 30 13 Q47 9 56 18" fill="none" stroke="#6FB1EE" stroke-width="4.5" stroke-linecap="round"/><ellipse cx="39" cy="24" rx="13" ry="6.5" fill="none" stroke="#fff" stroke-width="2" opacity=".4"/></svg>',
-    oil: '<svg width="74" height="42" viewBox="0 0 74 42" aria-hidden="true"><path d="M13 30 Q8 14 30 10 Q56 5 67 18 Q74 30 52 38 Q28 45 17 38 Q11 35 13 30Z" fill="#1C1412" opacity=".35"/><path d="M10 26 Q5 10 27 6 Q53 1 64 14 Q71 26 49 34 Q25 41 14 34 Q8 31 10 26Z" fill="#241B18" stroke="#2E211E" stroke-width="3"/><path d="M19 22 Q17 13 32 10 Q49 7 58 16" fill="none" stroke="#9C90EE" stroke-width="4" stroke-linecap="round" opacity=".7"/><path d="M28 29 Q40 32 51 27" fill="none" stroke="#5CCBA6" stroke-width="3.4" stroke-linecap="round" opacity=".6"/></svg>',
-    banana: '<svg width="48" height="40" viewBox="0 0 48 40" aria-hidden="true"><path d="M26 10 Q17 19 11 15 Q16 29 26 27 Q38 29 41 14 Q35 19 26 10Z" fill="#1C1412" opacity=".4"/><path d="M24 7 Q15 16 9 12 Q14 26 24 24 Q36 26 39 11 Q33 16 24 7Z" fill="#F4AC36" stroke="#2E211E" stroke-width="3.2" stroke-linejoin="round"/><path d="M24 7 Q22 16 24 24" fill="none" stroke="#C98B19" stroke-width="2.2"/></svg>',
-  };
-  const RACE_STREAKS = '<svg width="38" height="30" viewBox="0 0 38 30" aria-hidden="true"><rect x="6" y="0" width="4" height="15" rx="2" fill="#fff" opacity=".30"/><rect x="17" y="4" width="4" height="21" rx="2" fill="#fff" opacity=".22"/><rect x="28" y="0" width="4" height="12" rx="2" fill="#fff" opacity=".15"/></svg>';
-
-  // Straight down at the track. Your lane is the wide one in the middle, with a
-  // slice of the bro either side, and only faces move on it.
-  function raceTrack(rc) {
-    const ahead = 90; // metres of track the screen holds
-    const pos = (m) => ((m - sim.at + 18) / ahead) * 100; // bottom %, you sit near the bottom
-    const road = '<span class="tv-road"></span><span class="tv-kerb l"></span><span class="tv-kerb r"></span>' +
-      [8, 32.5, 67.5, 92].map((x) => '<span class="tv-edge" style="inset-inline-start:' + x + '%"></span>').join('') +
-      [20, 50, 80].map((x) => '<span class="tv-dash" style="inset-inline-start:' + x + '%"></span>').join('') +
-      [44, 56].map((x) => '<span class="tv-rubber" style="inset-inline-start:' + x + '%"></span>').join('');
-
-    const runner = (p, pct, big, lateral, state2) => {
-      const size = big ? 52 : 32;
-      return '<span class="tv-runner' + (big ? ' me' : '') + (state2 ? ' ' + state2 : '') +
-        '" style="bottom:' + pct + '%' + (lateral ? ';inset-inline-start:' + lateral + '%' : '') + '">' +
-        '<span class="tv-dust" style="top:' + (size + 14) + 'px;inset-inline-start:50%;margin-inline-start:-19px">' + RACE_STREAKS + '</span>' +
-        '<span class="tv-shadow" style="width:' + (size - 8) + 'px;height:' + Math.round(size / 4) + 'px;top:' + (size - 8) + 'px;inset-inline-start:50%;margin-inline-start:-' + ((size - 8) / 2) + 'px"></span>' +
-        (state2 === 'trip' ? '<span class="tv-stars">\u2728</span>' : '') +
-        face(p, size) + '<span class="tv-nm"><bdi>' + (big ? T('You') : esc(p.name)) + '</bdi></span></span>';
-    };
-
-    const fogged = rc.me && rc.me.foggedFor > 0;
-    const obs = fogged ? [] : raceObstacles();
-    const next = raceNext();
-    const hazards = obs.map((o, i) => {
-      const pct = pos(o.at);
-      if (pct < -14 || pct > 104 || sim.cleared[i] === 'clean') return '';
-      const mod = o.fake ? ' fake' : (o.open ? ' open-' + o.open : '');
-      const mine = next && next.i === i && Math.abs(next.gap) < 14;
-      const cue = !mine ? '' : o.fake ? T('fake') : o.verb === 'jump' ? T('Jump!') : (o.open === 'l' ? T('Swerve \u2192') : T('\u2190 Swerve'));
-      return '<span class="tv-obst' + mod + '" style="bottom:' + pct + '%">' + (RACE_OBST[o.kind] || '') +
-        (cue ? '<span class="tv-cue' + (o.fake ? ' fake' : (o.open ? ' swerve' : '')) + '">' + cue + '</span>' : '') + '</span>';
-    }).join('');
-
-    // the bro either side of you, by where they are in the standings
-    const others = rc.standings.filter((r) => r.id !== state.me.id).slice(0, 2);
-    const sideLane = (r, cls) => {
-      const p = r && player(r.id);
-      const pct = r ? pos(r.at) : -50;
-      return '<div class="tv-lane ' + cls + '">' + (p && pct > -14 && pct < 104 ? runner(p, pct, false) : '') + '</div>';
-    };
-    const me = player(state.me.id);
-    const stumbling = performance.now() < sim.stumbleUntil;
-    const finish = rc.length - sim.at < ahead ? '<span class="tv-finish" style="bottom:' + pos(rc.length) + '%"></span>' : '';
-    const left = Math.max(0, Math.round(rc.length - sim.at));
-
-    return '<div class="topview v">' + road + finish +
-      '<span class="tv-meters">' + T('{n} m left', { n: left }) + '</span>' +
-      sideLane(others[0], 'side a') +
-      '<div class="tv-lane mine">' + hazards +
-        (me ? runner(me, 18, true, null, stumbling ? 'trip' : '') : '') + '</div>' +
-      sideLane(others[1], 'side b') +
-      (fogged ? '<span class="tv-fog">\uD83C\uDF2B\uFE0F ' + T('Can\u2019t see a thing') + '</span>' : '') +
-      (sim.flash ? '<span class="tv-flash ' + sim.flash.kind + '">' + sim.flash.text + '</span>' : '') +
-    '</div>';
-  }
-
-  const RACE_SAB_ART = { banana: '\uD83C\uDF4C', freeze: '\u2744\uFE0F', fog: '\uD83C\uDF2B\uFE0F', fake: '\uD83C\uDFAD', lightning: '\u26A1' };
-
-  function raceSabButton(rc) {
-    if (!rc.sabOn || !rc.me) return '';
-    const target = rc.me.target && player(rc.me.target);
-    if (rc.me.stock > 0) {
-      return '<button class="sab ready" data-act="raceFire">' +
-        '<span class="sab-icon">' + icon('bolt', 22) + '</span>' +
-        '<span class="sab-text"><b class="sab-title">' + (target
-          ? T('Fire at {name}', { name: '<bdi>' + esc(target.name) + '</bdi>' })
-          : T('Fire at whoever is ahead')) + '</b>' +
-        '<span class="sab-sub">' + T('Tap a bro above to aim somewhere else') + '</span></span>' +
-        '<span class="sab-stack">' + [0, 1].map((i) => '<i class="' + (i < rc.me.stock ? 'on' : '') + '"></i>').join('') + '</span></button>';
-    }
-    return '<button class="sab" disabled><span class="sab-fill" style="width:' + rc.me.charge + '%"></span>' +
-      '<span class="sab-icon" style="opacity:.4">' + icon('bolt', 22) + '</span>' +
-      '<span class="sab-text"><b class="sab-title">' + T('Charging') + '</b>' +
-      '<span class="sab-sub">' + T('Keep running. A clean jump fills it faster.') + '</span></span>' +
-      '<span class="sab-stack"><i></i><i></i></span></button>';
-  }
-
-  function racePads(rc) {
-    const next = raceNext();
-    const near = next && Math.abs(next.gap) < 10 && !next.o.fake;
-    const jumpNow = near && next.o.verb === 'jump';
-    const swerveNow = near && next.o.verb === 'swerve';
-    const bar = (gap) => '<span class="timing"><i style="width:' + Math.max(0, Math.round(100 - (Math.abs(gap) / 10) * 100)) + '%"></i></span>';
-    const act = '<div class="pads">' +
-      '<button class="pad act jump' + (jumpNow ? ' now' : '') + '" data-act="raceJump">' + icon('jump', 22) + T('Jump') +
-        (jumpNow ? '<span class="perfect">' + (Math.abs(next.gap) < 1.6 ? T('PERFECT') : T('NOW')) + '</span>' + bar(next.gap) : '') + '</button>' +
-      '<button class="pad act swerve' + (swerveNow ? ' now' : '') + '" data-act="raceSwerve">' + icon('swerve', 22) + T('Swerve') +
-        (swerveNow ? '<span class="perfect">' + (Math.abs(next.gap) < 1.6 ? T('PERFECT') : T('NOW')) + '</span>' + bar(next.gap) : '') + '</button>' +
-    '</div>';
-    const run = '<div class="pads">' +
-      '<button class="pad foot run' + (sim.foot === 'l' ? ' next' : '') + '" data-act="raceLeft">' + icon('shoe', 20) + T('Left') + (sim.foot === 'l' ? '<small>' + T('next') + '</small>' : '') + '</button>' +
-      '<button class="pad foot run' + (sim.foot === 'r' ? ' next' : '') + '" data-act="raceRight">' + icon('shoe', 20) + T('Right') + (sim.foot === 'r' ? '<small>' + T('next') + '</small>' : '') + '</button>' +
-    '</div>';
-    const full = sim.pace >= 1;
-    // The bar runs past the cap mark: anything beyond it is wasted taps, and you
-    // can see that it is. Speed itself stops at the mark.
-    const pace = '<div class="pace-row"><b>' + T('Pace') + '</b>' +
-      '<span class="pace"><i style="width:' + Math.round(Math.min(RACE_PACE_MAX, sim.pace) / RACE_PACE_MAX * 100) + '%"></i><span class="cap"></span></span>' +
-      '<span class="muted">' + (rc.me && rc.me.slowedFor > 0 ? T('slowed') : full ? T('full \u2014 no faster') : T('keep the beat')) + '</span></div>';
-    return act + run + pace;
-  }
-
-  function raceCountScreen(rc) {
-    const left = Math.max(0, Math.ceil((rc.startAt - now()) / 1000));
-    return '<div class="count-big"><span class="num">' + (left || T('GO!')) + '</span>' +
-      '<div class="display" style="font-size:22px">' + T('Find your rhythm') + '</div>' +
-      '<div class="muted" style="text-align:center;max-width:280px">' + T('Left, right, left. Steady beats fast \u2014 the pace bar caps out either way.') + '</div></div>';
-  }
-
-  function racePodium(rc) {
-    const rows = rc.result || [];
-    const top = rows.slice(0, 3);
-    const order = top.length === 3 ? [top[1], top[0], top[2]] : top;
-    const heights = { 1: 92, 2: 66, 3: 48 };
-    const colors = { 1: 'var(--orange)', 2: 'var(--cream-2)', 3: 'var(--pink)' };
-    const podium = '<div class="podium">' + order.map((r) => {
-      const p = player(r.id);
-      if (!p) return '';
-      return '<div class="step">' + face(p, 46) + '<b><bdi>' + (r.id === state.me.id ? T('You') : esc(p.name)) + '</bdi></b>' +
-        '<span>' + plural(r.pts, 'pt') + '</span>' +
-        '<div class="block" style="height:' + heights[r.place] + 'px;background:' + colors[r.place] + '">' + r.place + '</div></div>';
-    }).join('') + '</div>';
-    const rest = rows.slice(3).map((r) => {
-      const p = player(r.id);
-      if (!p) return '';
-      return '<div class="race-row"><span class="rr-pos">' + r.place + '</span>' + face(p, 32) +
-        '<span class="rr-name"><bdi>' + (r.id === state.me.id ? T('You') : esc(p.name)) + '</bdi></span>' +
-        '<span class="rr-pts">' + plural(r.pts, 'pt') + '</span></div>';
-    }).join('');
-    const more = rc.heat < rc.heats;
-    return '<h2 class="display" style="text-align:center;font-size:26px">' + T('Race {a} of {b}', { a: rc.heat, b: rc.heats }) + '</h2>' +
-      podium + (rest ? '<section class="card flat col" style="padding:8px 10px;gap:4px">' + rest + '</section>' : '') +
-      (state.me.isHost
-        ? '<button class="cta" data-act="raceSkip">' + (more ? T('Next race') : T('See the series')) + '</button>' +
-          '<button class="cta ghost" data-act="raceEnd">' + T('End the series') + '</button>'
-        : '<p class="muted" style="text-align:center">' + (more ? T('Next race coming up\u2026') : T('Host is wrapping up\u2026')) + '</p>');
-  }
-
-  function raceSeries(rc) {
-    const rows = rc.series || [];
-    const win = rows.length && rows[0].pts;
-    return '<h2 class="display" style="text-align:center;font-size:26px">' + T('The series') + '</h2>' +
-      '<section class="card flat col" style="padding:10px;gap:6px">' + rows.map((r, i) => {
-        const p = player(r.id);
-        if (!p) return '';
-        return '<div class="race-row' + (r.pts === win ? ' won' : '') + '"><span class="rr-pos">' + (i + 1) + '</span>' + face(p, 34) +
-          '<span class="rr-name"><bdi>' + (r.id === state.me.id ? T('You') : esc(p.name)) + '</bdi></span>' +
-          '<span class="rr-pts">' + plural(r.pts, 'pt') + '</span></div>';
-      }).join('') + '</section>' +
-      (state.me.isHost
-        ? '<button class="cta" data-act="raceAgain">' + T('Race again') + '</button>' +
-          '<button class="cta ghost" data-act="toLobby">' + T('Back to the games') + '</button>'
-        : '<p class="muted" style="text-align:center">' + T('Host is choosing what\u2019s next\u2026') + '</p>');
-  }
-
-  function raceScreen() {
-    const rc = state.race;
-    const head = raceBand(rc);
-    if (rc.step === 'podium') return gameScreen('', head, racePodium(rc));
-    if (rc.step === 'series') return gameScreen('', head, raceSeries(rc));
-    if (rc.watching) {
-      return gameScreen('', head, raceStandings(rc) +
-        '<section class="card flat dashed" style="padding:16px;text-align:center">' +
-          T('A race holds 8 bros. You are in the next one \u2014 cheer this one on!') + '</section>');
-    }
-    if (rc.step === 'count') return gameScreen('', head, raceCountScreen(rc) + raceStandings(rc));
-    const hit = rc.me && rc.me.hitBy && player(rc.me.hitBy);
-    const hitCard = hit
-      ? '<span class="hit-card">' + face(hit, 26) + T('{name} got you!', { name: '<bdi>' + esc(hit.name) + '</bdi>' }) + '</span>'
-      : '';
-    const done = rc.me && rc.me.done;
-    return gameScreen('', head, raceStandings(rc) +
-      (done
-        ? '<section class="card flat" style="padding:20px;text-align:center"><div class="display" style="font-size:24px">' +
-            T('Home in {n}', { n: rc.me.place }) + '</div><p class="muted">' + T('Waiting for the rest\u2026') + '</p></section>'
-        : '<div class="track-wrap">' + hitCard + raceTrack(rc) + '</div>' + raceSabButton(rc) + racePads(rc)));
-  }
-
-  // Between server pushes only the track and the pads change. The DOM patcher
-  // already touches nothing else, so a throttled full render is cheap enough and
-  // keeps one code path for the screen.
-  let raceDrawn = 0;
-  function renderRace() {
-    const ms = performance.now();
-    if (ms - raceDrawn < 45) return; // about 22 frames a second is plenty for faces
-    raceDrawn = ms;
-    render();
-  }
-
   // ---------- render ----------
 
   function screenHtml() {
@@ -2141,7 +1698,6 @@
     if (stage === 'hearts' && state.hearts) return heartsScreen();
     if (stage === 'whoami' && state.whoami) return whoamiScreen();
     if (stage === 'likely' && state.likely) return likelyScreen();
-    if (stage === 'race' && state.race) return raceScreen();
     if (ui.teamsOpen && state.me.isHost && state.room.game === 'charades') return teamsScreen();
     return lobbyScreen();
   }
@@ -2392,10 +1948,10 @@
     },
     async invite() {
       const url = location.origin + '/r/' + state.room.code;
-      const text = T('Join my Bros room! Code: {code}', { code: state.room.code });
+      const text = T('Join my BrozGamez room! Code: {code}', { code: state.room.code });
       try {
         if (navigator.share) {
-          await navigator.share({ title: 'Bros', text, url });
+          await navigator.share({ title: 'BrozGamez', text, url });
           return;
         }
         await navigator.clipboard.writeText(url);
@@ -2417,19 +1973,6 @@
     likelyReveal() { send('likelyReveal'); },
     likelyNext() { send('likelyNext'); },
     likelyAgain() { send('likelyAgain'); },
-    raceTrack(el) { send('setRaceTrack', { track: el.dataset.track }); },
-    raceSeries(el) { send('setRaceSeries', { races: Number(el.dataset.races) }); },
-    raceSab() { send('setRaceSab', { on: !state.room.settings.raceSab }); },
-    raceSabKind(el) { send('setRaceSabKind', { kind: el.dataset.kind }); },
-    raceLeft() { raceStep('l'); renderRace(); },
-    raceRight() { raceStep('r'); renderRace(); },
-    raceJump() { raceVerb('jump'); renderRace(); },
-    raceSwerve() { raceVerb('swerve'); renderRace(); },
-    raceAim(el) { send('raceAim', { playerId: el.dataset.id }); },
-    raceFire() { send('raceFire'); },
-    raceSkip() { send('raceSkip'); },
-    raceAgain() { send('raceAgain'); },
-    raceEnd() { send('raceEnd'); },
     askOpen() { ui.asking = true; render(); },
     askClose() { ui.asking = false; ui.ask = ''; render(); },
     async likelyAsk() {
@@ -2804,16 +2347,6 @@
       if (s > 0 && s <= 5 && lastSecond !== key) {
         lastSecond = key;
         Sound.play('tick');
-      }
-    }
-    const rc = state.race;
-    if (rc && rc.step === 'count' && !rc.watching) {
-      active = true;
-      const s = secondsLeft(rc.startAt);
-      const key = 'rc' + s;
-      if (lastSecond !== key) {
-        lastSecond = key;
-        Sound.play(s > 0 ? 'beep' : 'go');
       }
     }
     if (active) render();

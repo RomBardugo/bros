@@ -132,10 +132,35 @@ ok('the odd one out = Danny', fin.titles.odd.ids.map(nm).join() === 'Danny', fin
 ok('a title the whole room ties for goes to nobody', fin.titles.loyal.ids.length === 0, '[' + fin.titles.loyal.ids.map(nm).join(' + ') + ']');
 ok('scores are ranked', fin.scores[0].n >= fin.scores[fin.scores.length - 1].n, fin.scores.map((x) => nm(x.id) + ':' + x.n).join(' '));
 
-// dropping below 3 bros ends it rather than leaving a stuck room
+// dropping to 2 bros carries on, with self-votes on; dropping to 1 ends it
 act2('Rom', 'likelyAgain');
 s2.act(q.Maya.token, { type: 'leave' });
-ok('falling under 3 bros ends the game', s2.view(r2.room.code, q.Rom.id).likely.step === 'over');
+let d = s2.view(r2.room.code, q.Rom.id).likely;
+ok('falling to 2 bros keeps the game going', d.step === 'vote' && d.allowSelf === true, d.step);
+act2('Rom', 'likelyVote', { playerId: q.Rom.id });
+act2('Danny', 'likelyVote', { playerId: q.Rom.id });
+d = s2.view(r2.room.code, q.Danny.id).likely;
+ok('2 bros who pick the same one agree', d.result.agree === true && d.result.winners[0] === q.Rom.id);
+act2('Rom', 'likelyNext');
+act2('Rom', 'likelyVote', { playerId: q.Danny.id });
+act2('Danny', 'likelyVote', { playerId: q.Rom.id });
+d = s2.view(r2.room.code, q.Danny.id).likely;
+ok('2 bros who pick differently do not agree', d.result.agree === false);
+act2('Rom', 'likelyNext');
+act2('Rom', 'likelyVote', { playerId: q.Danny.id });
+act2('Rom', 'likelyReveal');
+d = s2.view(r2.room.code, q.Danny.id).likely;
+ok('one vote alone is not an agreement', d.result.agree === null);
+act2('Rom', 'likelyEnd');
+d = s2.view(r2.room.code, q.Rom.id).likely;
+ok('the end counts the rounds they agreed on', d.duo.same === 1 && d.duo.both === 2, d.duo.same + ' of ' + d.duo.both);
+act2('Rom', 'likelyAgain');
+s2.act(q.Danny.token, { type: 'leave' });
+ok('falling to 1 bro ends the game', s2.view(r2.room.code, q.Rom.id).likely.step === 'over');
+act2('Rom', 'toLobby');
+err = null;
+try { act2('Rom', 'start'); } catch (e) { err = e.message; }
+ok('1 bro cannot start', /at least 2 bros/.test(err || ''), err);
 
 // an abandoned room stops scheduling instead of looping for ever
 const s3 = createStore({ now: () => t, schedule: (fn, ms) => { const j = { fn, at: t + ms, dead: false }; jobs.push(j); return j; }, cancel: (j) => { if (j) j.dead = true; } });
