@@ -27,7 +27,22 @@ const LIKELY_CATS = ['Mixed'].concat(CATEGORIES);
 const MAX_QUESTION = 90;
 const IDLE_ROOM_MS = 6 * 60 * 60 * 1000;
 const CODE_CHARS = '0123456789';
-const GAMES = ['imposter', 'charades', 'hearts', 'whoami', 'likely'];
+const GAMES = ['imposter', 'charades', 'hearts', 'whoami', 'likely', 'race'];
+// ---- The Race ----
+const RACE_MAX_RUNNERS = 8;        // the standings grid fits 8; the rest watch
+const RACE_TRACKS = { short: 200, medium: 280, long: 360 }; // metres, about 25 / 35 / 45 seconds
+const RACE_SERIES_CHOICES = [1, 3, 5];
+const RACE_TOP_SPEED = 8;          // metres a second at full pace
+const RACE_SPEED_SLACK = 1.08;     // what a phone may claim over the cap before we trim it
+const RACE_COUNT_MS = 3500;        // 3, 2, 1 and go
+const RACE_PUSH_MS = 400;          // how often the standings go out while running
+const RACE_PODIUM_MS = 9000;       // the podium moves on by itself
+const RACE_SABS = ['banana', 'freeze', 'fog', 'fake', 'lightning'];
+const RACE_SAB_CHARGE = 100;       // charge needed to fire one
+const RACE_SAB_STOCK = 2;          // most you can hold at once
+const RACE_JUMPS = ['crate', 'rock', 'tyre', 'cone'];  // raised: jump them
+const RACE_SWERVES = ['puddle', 'oil'];                // flat and wide: swerve round them
+const RACE_EFFECT_MS = { banana: 900, freeze: 1500, fog: 3000, fake: 0, lightning: 3000 };
 const SUITS = ['H', 'D', 'C', 'S'];
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 
@@ -172,6 +187,7 @@ function createStore(opts = {}) {
       stage: 'lobby',
       settings: { imposters: 1, teamCount: 2, turnSeconds: 60, deck: 'full', decks: 1, table: 'messy',
         likelyRounds: 10, likelyCat: 'Mixed', likelySelf: false, likelyVoters: true, likelySeconds: 15,
+        raceTrack: 'medium', raceSeries: 3, raceSab: true, raceSabs: RACE_SABS.slice(),
         lang: LANGS.includes(lang) ? lang : 'en' },
       players: [],
       imposter: null,
@@ -183,6 +199,7 @@ function createStore(opts = {}) {
       heartsWins: {},
       whoami: null,
       likely: null,
+      race: null,
       timers: {},
       touchedAt: now(),
     };
@@ -318,6 +335,22 @@ function createStore(opts = {}) {
       delete wa.notes[playerId];
       wa.solved = wa.solved.filter((id) => id !== playerId);
       checkWhoDone(room);
+    }
+    const rc = room.race;
+    if (rc) {
+      rc.runners = rc.runners.filter((id) => id !== playerId);
+      rc.finished = rc.finished.filter((id) => id !== playerId);
+      delete rc.state[playerId];
+      delete rc.points[playerId];
+      for (const id of rc.runners) {
+        const st = rc.state[id];
+        if (st && st.target === playerId) st.target = null;
+      }
+      if (!rc.runners.length) { stopAllTimers(room); backToLobby(room); }
+      else if (rc.step === 'run') {
+        // the ones left may now all be home
+        if (rc.runners.every((id) => rc.state[id] && rc.state[id].finishedAt)) endHeat(room);
+      }
     }
   }
 
@@ -744,6 +777,7 @@ function createStore(opts = {}) {
     room.hearts = null;
     room.whoami = null;
     room.likely = null;
+    room.race = null;
   }
 
   // ---------- Most Likely To ----------
@@ -925,6 +959,230 @@ function createStore(opts = {}) {
     return lk;
   }
 
+  // ---------- The Race ----------
+  // Everyone runs the same track: the server lays out the hazards once and sends them
+  // to every phone, and each phone runs the race itself and reports where it has got
+  // to. The server keeps the clock, caps how fast a phone may claim to be going, and
+  // owns everything the others can see: the standings, sabotage, and the finish.
+
+  function raceRunners(room) {
+    return room.players.slice(0, RACE_MAX_RUNNERS).map((p) => p.id);
+  }
+
+  // Hazards every 22-34 metres from a fifth of the way in, raised ones to jump and flat
+  // ones to swerve round. A fake block looks like a crate but is see-through: run through it.
+  function layTrack(length, withFakes) {
+    const out = [];
+    let at = Math.round(length * 0.18);
+    const end = length - 18;
+    while (at < end) {
+      const swerve = randInt(3) === 0;
+      const fake = withFakes && !swerve && out.length > 1 && randInt(6) === 0;
+      const kind = swerve ? RACE_SWERVES[randInt(RACE_SWERVES.length)] : RACE_JUMPS[randInt(RACE_JUMPS.length)];
+      out.push({
+        at,
+        kind,
+        verb: fake ? 'none' : (swerve ? 'swerve' : 'jump'),
+        fake,
+        open: swerve ? (randInt(2) ? 'r' : 'l') : null, // which side of the lane is clear
+      });
+      at += 22 + randInt(13);
+    }
+    return out;
+  }
+
+  function newRunner() {
+    return {
+      at: 0, place: null, finishedAt: null, clean: 0, hits: 0,
+      charge: 0, stock: 0, target: null,
+      slowUntil: 0, freezeUntil: 0, fogUntil: 0, hitBy: null, hitKind: null,
+    };
+  }
+
+  function startRace(room) {
+    if (room.players.length < 2) throw new GameError('The Race needs at least 2 bros');
+    stopAllTimers(room);
+    room.stage = 'race';
+    const sabs = (room.settings.raceSabs || []).filter((k) => RACE_SABS.includes(k));
+    room.race = {
+      step: 'count', // count | run | podium | series
+      heat: 1,
+      heats: room.settings.raceSeries,
+      length: RACE_TRACKS[room.settings.raceTrack] || RACE_TRACKS.medium,
+      track: room.settings.raceTrack,
+      sabOn: !!room.settings.raceSab && sabs.length > 0,
+      sabs,
+      runners: raceRunners(room),
+      state: {},
+      startAt: null,
+      endsAt: null,
+      finished: [], // player ids, in the order they crossed
+      points: {}, // playerId -> points over the series
+      heatPoints: null,
+      obstacles: [],
+    };
+    for (const id of room.race.runners) room.race.points[id] = 0;
+    newHeat(room);
+  }
+
+  function newHeat(room) {
+    const rc = room.race;
+    rc.step = 'count';
+    rc.runners = raceRunners(room);
+    rc.obstacles = layTrack(rc.length, rc.sabOn && rc.sabs.includes('fake'));
+    rc.state = {};
+    for (const id of rc.runners) rc.state[id] = newRunner();
+    rc.finished = [];
+    rc.heatPoints = null;
+    rc.startAt = now() + RACE_COUNT_MS;
+    rc.endsAt = null;
+    setTimer(room, 'race', RACE_COUNT_MS, () => beginRun(room));
+  }
+
+  function beginRun(room) {
+    const rc = room.race;
+    if (!rc || rc.step !== 'count') return;
+    rc.step = 'run';
+    rc.startAt = now();
+    // nobody runs for ever: the cap is a slow walk of the whole track, plus a little
+    rc.endsAt = rc.startAt + Math.round((rc.length / (RACE_TOP_SPEED * 0.42)) * 1000) + 12000;
+    pushRace(room);
+    setTimer(room, 'raceEnd', rc.endsAt - rc.startAt, () => endHeat(room));
+  }
+
+  // While running, the standings go out on their own clock rather than on every tap.
+  function pushRace(room) {
+    stopTimer(room, 'racePush');
+    const rc = room.race;
+    if (!rc || rc.step !== 'run') return;
+    room.timers.racePush = schedule(() => {
+      delete room.timers.racePush;
+      if (rooms.get(room.code) !== room) return;
+      const live = room.race;
+      if (!live || live.step !== 'run') return;
+      onChange(room.code);
+      pushRace(room);
+    }, RACE_PUSH_MS);
+  }
+
+  // How far a phone may honestly have got since its last report.
+  function raceCap(st, ms, dt) {
+    if (ms < st.freezeUntil) return 0;
+    const slowed = ms < st.slowUntil;
+    return RACE_TOP_SPEED * RACE_SPEED_SLACK * (slowed ? 0.5 : 1) * dt;
+  }
+
+  function raceTick(room, me, at, clean) {
+    const rc = room.race;
+    const st = rc.state[me.id];
+    if (!st || st.finishedAt) return;
+    const ms = now();
+    const dt = Math.min(2, Math.max(0, (ms - (st.tickedAt || rc.startAt)) / 1000));
+    st.tickedAt = ms;
+    const want = Number(at);
+    if (!Number.isFinite(want)) return;
+    // forwards only, and never faster than the cap
+    const was = st.at;
+    st.at = Math.max(st.at, Math.min(want, st.at + raceCap(st, ms, dt), rc.length));
+    if (clean) st.clean += 1;
+    // Running fills the bolt slowly; a clean hazard is worth a chunk of it. So a bro
+    // who keeps tripping still gets one eventually, just later than a tidy runner.
+    if (rc.sabOn && st.stock < RACE_SAB_STOCK) {
+      st.charge += (st.at - was) * (RACE_SAB_CHARGE / 80) + (clean ? 25 : 0);
+      while (st.charge >= RACE_SAB_CHARGE && st.stock < RACE_SAB_STOCK) {
+        st.charge -= RACE_SAB_CHARGE;
+        st.stock += 1;
+      }
+      st.charge = Math.min(st.charge, RACE_SAB_CHARGE);
+      if (st.stock >= RACE_SAB_STOCK) st.charge = 0;
+    }
+    if (st.at >= rc.length) finishRunner(room, me.id);
+  }
+
+  function finishRunner(room, playerId) {
+    const rc = room.race;
+    const st = rc.state[playerId];
+    if (!st || st.finishedAt) return;
+    st.at = rc.length;
+    st.finishedAt = now();
+    rc.finished.push(playerId);
+    st.place = rc.finished.length;
+    onChange(room.code);
+    if (rc.finished.length >= rc.runners.filter((id) => rc.state[id]).length) endHeat(room);
+  }
+
+  function endHeat(room) {
+    const rc = room.race;
+    if (!rc || rc.step !== 'run') return;
+    stopTimer(room, 'raceEnd');
+    stopTimer(room, 'racePush');
+    // whoever did not cross is placed by how far they got
+    const left = rc.runners.filter((id) => rc.state[id] && !rc.state[id].finishedAt);
+    left.sort((a, b) => rc.state[b].at - rc.state[a].at);
+    for (const id of left) {
+      rc.finished.push(id);
+      rc.state[id].place = rc.finished.length;
+    }
+    const n = rc.finished.length;
+    rc.heatPoints = {};
+    rc.finished.forEach((id, i) => {
+      const pts = Math.max(1, n - i) + (i === 0 ? 1 : 0); // winning is worth one extra
+      rc.heatPoints[id] = pts;
+      rc.points[id] = (rc.points[id] || 0) + pts;
+    });
+    rc.step = 'podium';
+    setTimer(room, 'race', RACE_PODIUM_MS, () => afterPodium(room));
+  }
+
+  function afterPodium(room) {
+    const rc = room.race;
+    if (!rc || rc.step !== 'podium') return;
+    if (rc.heat >= rc.heats) { rc.step = 'series'; return; }
+    rc.heat += 1;
+    newHeat(room);
+  }
+
+  // Sabotage lands on one bro: the server holds the effect, so ignoring it on your own
+  // phone buys you nothing — the cap above goes with it.
+  function fireSab(room, me, targetId) {
+    const rc = room.race;
+    const mine = rc.state[me.id];
+    if (!mine || !mine.stock) throw new GameError('Nothing to fire yet');
+    const target = rc.state[targetId];
+    if (targetId === me.id) throw new GameError('Aim at someone else');
+    if (!target || target.finishedAt) throw new GameError('Pick a bro who is still running');
+    const kind = rc.sabs[randInt(rc.sabs.length)];
+    const ms = now();
+    mine.stock -= 1;
+    mine.target = null;
+    target.hits += 1;
+    target.hitBy = me.id;
+    target.hitKind = kind;
+    target.hitAt = ms;
+    if (kind === 'freeze') target.freezeUntil = ms + RACE_EFFECT_MS.freeze;
+    else if (kind === 'lightning' || kind === 'banana') target.slowUntil = ms + RACE_EFFECT_MS[kind];
+    else if (kind === 'fog') target.fogUntil = ms + RACE_EFFECT_MS.fog;
+    return kind;
+  }
+
+  // With nothing aimed, sabotage goes at whoever is ahead of you.
+  function leader(room, notId) {
+    const rc = room.race;
+    let best = null;
+    for (const id of rc.runners) {
+      const st = rc.state[id];
+      if (!st || st.finishedAt || id === notId) continue;
+      if (!best || st.at > rc.state[best].at) best = id;
+    }
+    return best;
+  }
+
+  function requireRace(room, steps) {
+    if (room.stage !== 'race' || !room.race) throw new GameError('No race is running');
+    if (steps && !steps.includes(room.race.step)) throw new GameError('Not right now');
+    return room.race;
+  }
+
   // ---------- actions ----------
 
   const HANDLERS = {
@@ -1052,6 +1310,7 @@ function createStore(opts = {}) {
       else if (room.game === 'charades') startCharades(room);
       else if (room.game === 'hearts') startHearts(room);
       else if (room.game === 'likely') startLikely(room);
+      else if (room.game === 'race') startRace(room);
       else startWhoami(room);
     } },
     toLobby: { host: true, fn(room) {
@@ -1174,6 +1433,62 @@ function createStore(opts = {}) {
     likelyAgain: { host: true, fn(room) {
       requireLikely(room, ['over']);
       startLikely(room);
+    } },
+
+    // the race
+    setRaceTrack: { host: true, fn(room, me, a) {
+      if (room.stage !== 'lobby') throw new GameError('Change this in the lobby');
+      if (!RACE_TRACKS[a.track]) throw new GameError('Short, medium or long?');
+      room.settings.raceTrack = a.track;
+    } },
+    setRaceSeries: { host: true, fn(room, me, a) {
+      if (room.stage !== 'lobby') throw new GameError('Change this in the lobby');
+      if (!RACE_SERIES_CHOICES.includes(Number(a.races))) throw new GameError('Pick 1, 3 or 5 races');
+      room.settings.raceSeries = Number(a.races);
+    } },
+    setRaceSab: { host: true, fn(room, me, a) {
+      if (room.stage !== 'lobby') throw new GameError('Change this in the lobby');
+      room.settings.raceSab = !!a.on;
+    } },
+    setRaceSabKind: { host: true, fn(room, me, a) {
+      if (room.stage !== 'lobby') throw new GameError('Change this in the lobby');
+      if (!RACE_SABS.includes(a.kind)) throw new GameError('Unknown sabotage');
+      const on = new Set(room.settings.raceSabs);
+      if (on.has(a.kind)) on.delete(a.kind); else on.add(a.kind);
+      room.settings.raceSabs = RACE_SABS.filter((k) => on.has(k));
+    } },
+    raceTick: { quiet: true, fn(room, me, a) {
+      const rc = requireRace(room, ['run']);
+      if (!rc.state[me.id]) return; // watching this one out
+      raceTick(room, me, a.at, !!a.clean);
+    } },
+    raceAim: { quiet: true, fn(room, me, a) {
+      const rc = requireRace(room, ['run']);
+      const st = rc.state[me.id];
+      if (!st) return;
+      st.target = rc.state[a.playerId] && a.playerId !== me.id ? a.playerId : null;
+    } },
+    raceFire: { fn(room, me, a) {
+      const rc = requireRace(room, ['run']);
+      const st = rc.state[me.id];
+      if (!st) throw new GameError('You are watching this one out');
+      const target = a.playerId || st.target || leader(room, me.id);
+      if (!target) throw new GameError('Pick a bro who is still running');
+      fireSab(room, me, target);
+    } },
+    raceSkip: { host: true, fn(room) {
+      const rc = requireRace(room, ['podium']);
+      stopTimer(room, 'race');
+      afterPodium(room);
+    } },
+    raceAgain: { host: true, fn(room) {
+      requireRace(room, ['series']);
+      startRace(room);
+    } },
+    raceEnd: { host: true, fn(room) {
+      const rc = requireRace(room, ['run', 'podium']);
+      if (rc.step === 'run') endHeat(room);
+      else { stopTimer(room, 'race'); rc.step = 'series'; }
     } },
 
     // charades
@@ -1318,7 +1633,9 @@ function createStore(opts = {}) {
     handler.fn(room, player, action || {});
     if (rooms.get(room.code) === room) {
       touch(room);
-      onChange(room.code);
+      // A race tick arrives many times a second from every phone. Those do not each
+      // deserve a broadcast: the race pushes the standings on its own clock instead.
+      if (!handler.quiet) onChange(room.code);
     }
   }
 
@@ -1564,6 +1881,53 @@ function createStore(opts = {}) {
           : null,
         scores: lk.step === 'over'
           ? room.players.map((p) => ({ id: p.id, n: lk.got[p.id] || 0 })).sort((a, b) => b.n - a.n)
+          : null,
+      };
+    }
+
+    const rc = room.race;
+    if (room.stage === 'race' && rc) {
+      const mine = rc.state[me.id] || null;
+      const ms = now();
+      out.race = {
+        step: rc.step,
+        heat: rc.heat,
+        heats: rc.heats,
+        length: rc.length,
+        startAt: rc.startAt,
+        endsAt: rc.endsAt,
+        sabOn: rc.sabOn,
+        running: rc.runners.filter((id) => exists.has(id)),
+        // The track is the same for everyone, so there is nothing to hide in it.
+        obstacles: rc.step === 'count' || rc.step === 'run' ? rc.obstacles : [],
+        standings: rc.runners.filter((id) => exists.has(id)).map((id) => {
+          const st = rc.state[id];
+          return { id, at: Math.round(st.at), place: st.place, done: !!st.finishedAt };
+        }).sort((a, b) => (a.place && b.place ? a.place - b.place : b.at - a.at)),
+        me: mine ? {
+          at: Math.round(mine.at),
+          charge: mine.charge,
+          stock: mine.stock,
+          target: mine.target,
+          // what has been done to me, and until when
+          frozenFor: Math.max(0, mine.freezeUntil - ms),
+          slowedFor: Math.max(0, mine.slowUntil - ms),
+          foggedFor: Math.max(0, mine.fogUntil - ms),
+          hitBy: ms - (mine.hitAt || 0) < 2500 ? mine.hitBy : null,
+          hitKind: ms - (mine.hitAt || 0) < 2500 ? mine.hitKind : null,
+          place: mine.place,
+          done: !!mine.finishedAt,
+        } : null,
+        watching: !mine,
+        result: rc.step === 'podium' || rc.step === 'series'
+          ? rc.finished.filter((id) => exists.has(id)).map((id, i) => ({
+            id, place: i + 1, pts: (rc.heatPoints && rc.heatPoints[id]) || 0, total: rc.points[id] || 0,
+          }))
+          : null,
+        series: rc.step === 'series'
+          ? Object.keys(rc.points).filter((id) => exists.has(id))
+            .map((id) => ({ id, pts: rc.points[id] }))
+            .sort((a, b) => b.pts - a.pts)
           : null,
       };
     }

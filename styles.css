@@ -852,3 +852,185 @@ button.gc:active { transform: scale(.97); }
 .vote-row .vr-pos { flex: none; width: 16px; font-size: 13px; font-weight: 700; color: var(--muted); }
 .vote-row .vr-name { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vote-row .vr-n { flex: none; font-size: 13px; font-weight: 700; color: var(--muted); }
+
+/* ================= The Race ================= */
+/* ---------------------------------------------------------------- *
+ * The Race
+ * ---------------------------------------------------------------- */
+
+/* Standings: every bro, their progress, and one tap to aim at them.
+   Built as a grid so eight of them still fit above the track. */
+.standings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 8px; background: #fff; border-radius: 22px; padding: 9px 10px; }
+.st { display: flex; align-items: center; gap: 7px; border: 0; background: transparent; border-radius: 99px; padding: 2px 8px 2px 2px; text-align: start; color: inherit; font: inherit; min-width: 0; }
+.st .pos { flex: none; width: 14px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.st .nm { flex: none; max-width: 62px; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st .prog { flex: 1; min-width: 18px; height: 7px; border-radius: 99px; background: var(--cream-2); overflow: hidden; }
+.st .prog i { display: block; height: 100%; border-radius: 99px; background: var(--muted); }
+.st.me { background: var(--cream-2); }
+.st.me .pos, .st.me .nm { color: var(--ink); font-weight: 700; }
+.st.me .prog i { background: var(--coral); }
+.st.target { box-shadow: 0 0 0 2.5px var(--ink); }
+.st .aim { flex: none; font-size: 11px; }
+
+/* ------------------------------------------------------------------ *
+ * The track, seen from above. Only profile pictures move on it.
+ * Everything is CSS gradients and inline SVG: no images to load.
+ * ------------------------------------------------------------------ */
+.topview { position: relative; flex: 1; min-height: 230px; border: var(--line); border-radius: 26px; overflow: hidden; background: #8DBB4A; }
+
+/* grass either side, with a mown stripe */
+.topview::before { content: ""; position: absolute; inset: 0; background-image:
+  repeating-linear-gradient(var(--grass-dir, 180deg), rgba(46, 33, 30, .10) 0 14px, transparent 14px 28px); }
+
+/* the asphalt */
+.tv-road { position: absolute; background-color: #4A3E39; background-image:
+  radial-gradient(rgba(255, 255, 255, .11) 1px, transparent 1.4px),
+  radial-gradient(rgba(0, 0, 0, .22) 1px, transparent 1.4px);
+  background-size: 13px 13px, 19px 19px; background-position: 0 0, 7px 9px; }
+/* red-and-white kerb down each side of the asphalt */
+.tv-kerb { position: absolute; background-image: repeating-linear-gradient(var(--kerb-dir, 180deg),
+  var(--coral) 0 13px, #F6EFE6 13px 26px); }
+/* painted lane edges and the dashes down the middle of each lane */
+.tv-edge { position: absolute; background: rgba(255, 255, 255, .85); }
+.tv-dash { position: absolute; background-image: repeating-linear-gradient(var(--dash-dir, 180deg),
+  rgba(255, 255, 255, .62) 0 20px, transparent 20px 46px); }
+/* tyre rubber, and a shadow in the corners so the card has some depth */
+.tv-rubber { position: absolute; background: rgba(0, 0, 0, .16); filter: blur(2px); }
+.tv-road::after { content: ""; position: absolute; inset: 0; background:
+  radial-gradient(120% 90% at 50% 50%, transparent 55%, rgba(0, 0, 0, .3) 100%); }
+
+/* the lane a bro is in. The two beside you are dimmed, not whitened. */
+.tv-lane { position: absolute; }
+.tv-lane.side::after { content: ""; position: absolute; inset: 0; background: rgba(28, 20, 18, .42); }
+
+/* a bro on the track: face, name, shadow, and the dust they kick up */
+.tv-runner { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 3px; z-index: 2; }
+.tv-runner .cface { position: relative; z-index: 2; border-width: 3px; box-shadow: 0 0 0 2px rgba(0, 0, 0, .3); }
+.tv-runner .tv-nm { position: relative; z-index: 2; background: #fff; border: 2px solid var(--ink); border-radius: 99px; padding: 0 7px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.tv-runner.me .tv-nm { background: var(--coral); font-size: 12px; padding: 1px 10px; }
+.tv-shadow { position: absolute; z-index: 1; border-radius: 50%; background: rgba(0, 0, 0, .34); filter: blur(1.5px); }
+.tv-dust { position: absolute; z-index: 0; }
+.tv-dust i { position: absolute; display: block; border-radius: 50%; background: rgba(255, 255, 255, .5); }
+
+/* mid-jump: bigger, with the shadow dropped away underneath */
+.tv-runner.jump .cface { transform: scale(1.22); }
+.tv-runner.jump + .tv-shadow, .tv-runner.jump .tv-shadow { opacity: .5; transform: scale(.7); }
+.tv-ring { position: absolute; z-index: 3; border-radius: 50%; border: 3px dashed var(--orange); }
+
+/* taking a tumble */
+.tv-runner.trip .cface { transform: rotate(-24deg); }
+.tv-stars { position: absolute; top: -14px; inset-inline-start: 50%; margin-inline-start: -16px; font-size: 15px; z-index: 3; }
+
+.tv-obst { position: absolute; z-index: 2; display: block; line-height: 0; }
+/* a wide, flat hazard sits to one side and leaves a gap you can swerve into */
+/* open-l: the gap is on the left, so the hazard hugs the right edge */
+.topview.v .tv-obst.open-l { inset-inline-end: 0; inset-inline-start: auto; transform: none; }
+.topview.v .tv-obst.open-r { inset-inline-start: 0; transform: none; }
+.tv-obst.open-l svg, .tv-obst.open-r svg { width: 74px; height: auto; }
+.topview.v .tv-obst.open-l .tv-cue, .topview.v .tv-obst.open-r .tv-cue { inset-inline-start: 50%; }
+/* the fake block: see-through, with a dashed edge. That is the tell. */
+.tv-obst.fake svg { opacity: .5; }
+.tv-obst.fake::after { content: ""; position: absolute; inset: 2px; border: 2.5px dashed rgba(255, 255, 255, .75); border-radius: 10px; }
+.tv-cue.swerve { background: var(--blue); color: #fff; }
+.tv-cue.fake { background: #fff; }
+.topview.v .tv-lane.side .tv-obst { transform: translateX(-50%) scale(.74); }
+.tv-obst .tv-cue { position: absolute; line-height: 1.4; }
+.tv-cue { background: var(--orange); border: 2.5px solid var(--ink); border-radius: 99px; padding: 1px 9px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.tv-meters { position: absolute; top: 9px; inset-inline-start: 10px; z-index: 5; background: var(--ink); color: #fff; border-radius: 99px; padding: 3px 11px; font-size: 13px; font-weight: 600; box-shadow: 0 2px 0 rgba(0, 0, 0, .3); }
+.tv-fog { position: absolute; inset: 0; z-index: 6; background: rgba(191, 217, 247, .8); display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700; }
+.tv-finish { position: absolute; z-index: 1; background-color: #F6EFE6; background-image:
+  linear-gradient(45deg, var(--ink) 25%, transparent 25%, transparent 75%, var(--ink) 75%),
+  linear-gradient(45deg, var(--ink) 25%, transparent 25%, transparent 75%, var(--ink) 75%);
+  background-size: 16px 16px; background-position: 0 0, 8px 8px; box-shadow: 0 0 14px rgba(0, 0, 0, .35); }
+
+/* ---- lanes running up the screen (the finish is off the top) ---- */
+.topview.v { --grass-dir: 180deg; }
+.topview.v .tv-road { top: 0; bottom: 0; inset-inline: 7%; }
+.topview.v .tv-kerb { top: 0; bottom: 0; width: 8px; --kerb-dir: 180deg; }
+.topview.v .tv-kerb.l { inset-inline-start: 7%; }
+.topview.v .tv-kerb.r { inset-inline-end: 7%; }
+.topview.v .tv-edge { top: 0; bottom: 0; width: 3px; }
+.topview.v .tv-dash { top: 0; bottom: 0; width: 4px; --dash-dir: 180deg; }
+.topview.v .tv-rubber { top: 0; bottom: 0; width: 10px; }
+.topview.v .tv-lane { top: 0; bottom: 0; }
+.topview.v .tv-lane.mine { inset-inline-start: 33%; width: 34%; }
+.topview.v .tv-lane.side.a { inset-inline-start: 8%; width: 24%; }
+.topview.v .tv-lane.side.b { inset-inline-end: 8%; width: 24%; }
+.topview.v .tv-runner { inset-inline-start: 50%; margin-inline-start: -36px; width: 72px; }
+.topview.v .tv-obst { inset-inline-start: 50%; transform: translateX(-50%); }
+.topview.v .tv-obst .tv-cue { bottom: 100%; margin-bottom: 8px; inset-inline-start: 50%; margin-inline-start: -30px; width: 60px; text-align: center; padding: 1px 0; }
+.topview.v .tv-finish { left: 0; right: 0; height: 16px; }
+
+/* Pace: the cap is drawn on the bar, so you can see that faster taps buy nothing */
+.pace { position: relative; height: 12px; border-radius: 99px; background: #fff; overflow: hidden; }
+.pace i { display: block; height: 100%; border-radius: 99px; background: var(--mint); }
+.pace .cap { position: absolute; top: -3px; bottom: -3px; inset-inline-start: 83.3%; width: 3px; background: var(--ink); }
+.pace-row { display: flex; align-items: center; gap: 10px; }
+.pace-row .pace { flex: 1; }
+.pace-row b { font-size: 13px; font-weight: 700; white-space: nowrap; }
+.pace-row .muted { font-size: 12px; white-space: nowrap; }
+
+/* Controls */
+.pads { display: flex; gap: 10px; }
+.pads + .pads { margin-top: 0; }
+.pad { position: relative; overflow: hidden; flex: 1; min-height: 76px; border: 0; border-radius: 22px; background: #fff; color: var(--ink); font-family: var(--body); font-weight: 700; font-size: 17px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 6px; transition: transform .07s ease; }
+.pad:active:not(:disabled) { transform: scale(.96); }
+.pad small { font-size: 11px; font-weight: 400; color: var(--muted); }
+.pad.run.next { background: var(--mint); }
+.pad.jump { flex: 1; background: var(--orange); }
+.pad.swerve { flex: 1; background: var(--blue); color: #fff; }
+.pad.swerve small { color: rgba(255, 255, 255, .75); }
+.pad.swerve.now { box-shadow: 0 0 0 3px var(--cream), 0 0 0 6px var(--ink); }
+.pad.act { min-height: 66px; font-size: 18px; }
+.pad.foot { min-height: 72px; }
+.pad:disabled { opacity: .5; }
+.pad.jump.now { box-shadow: 0 0 0 3px var(--cream), 0 0 0 6px var(--ink); }
+.pad .timing { position: absolute; left: 0; right: 0; bottom: 0; height: 7px; background: rgba(46, 33, 30, .18); }
+.pad .timing i { display: block; height: 100%; background: var(--ink); }
+.pad .perfect { position: absolute; top: 5px; inset-inline-end: 7px; background: var(--ink); color: var(--orange); border-radius: 99px; font-size: 9px; font-weight: 700; letter-spacing: .5px; padding: 1px 6px; }
+.sab.ready { animation: sabglow 1.1s ease-in-out infinite; }
+@keyframes sabglow { 0%, 100% { box-shadow: 0 0 0 0 rgba(242, 97, 76, .55); } 50% { box-shadow: 0 0 0 7px rgba(242, 97, 76, 0); } }
+
+/* The sabotage button and its meter */
+.sab { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 62px; border: 0; border-radius: 22px; background: #fff; padding: 8px 14px 8px 8px; text-align: start; color: inherit; font: inherit; overflow: hidden; }
+.sab .sab-fill { position: absolute; inset-inline-start: 0; top: 0; bottom: 0; background: rgba(242, 97, 76, .2); }
+.sab > * { position: relative; }
+.sab .sab-icon { flex: none; width: 46px; height: 46px; border-radius: 50%; background: #fff; display: flex; align-items: center; justify-content: center; font-size: 24px; }
+.sab .sab-text { flex: 1; min-width: 0; }
+.sab .sab-title { display: block; font-size: 16px; font-weight: 700; line-height: 1.15; }
+.sab .sab-sub { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+.sab.ready { background: var(--coral); }
+.sab.ready .sab-fill { display: none; }
+.sab.ready .sab-icon { background: rgba(255, 255, 255, .6); }
+.sab.ready .sab-sub { color: var(--ink); }
+.sab .sab-stack { flex: none; display: flex; gap: 4px; }
+.sab .sab-stack i { width: 9px; height: 9px; border-radius: 50%; background: rgba(46, 33, 30, .22); }
+.sab .sab-stack i.on { background: var(--ink); }
+
+/* "Danny sabotaged you!" — one second, never blocks the pads */
+.hit-card { position: absolute; top: 44px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 8px; background: var(--ink); color: #fff; border-radius: 99px; padding: 5px 14px 5px 5px; font-size: 14px; font-weight: 600; white-space: nowrap; animation: hitdrop .3s cubic-bezier(.3, 1.4, .6, 1); }
+@keyframes hitdrop { from { transform: translate(-50%, -24px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
+
+/* Countdown */
+.count-big { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+.count-big .num { font-family: var(--display); font-weight: 900; font-size: 140px; line-height: 1; animation: pulse 1s ease-in-out infinite; }
+
+/* Podium, in the softened game style */
+.game .podium .block { border: 0; border-radius: 18px 18px 0 0; font-family: var(--display); font-weight: 800; }
+.game .podium .step b { font-weight: 700; font-size: 15px; }
+.game .podium .step span { font-weight: 400; }
+.race-row { display: flex; align-items: center; gap: 10px; background: #fff; border-radius: 18px; padding: 8px 14px 8px 8px; }
+.race-row .rr-pos { flex: none; width: 24px; font-family: var(--display); font-weight: 800; font-size: 18px; text-align: center; }
+.race-row .rr-name { flex: 1; min-width: 0; font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.race-row .rr-pts { flex: none; background: var(--cream-2); border-radius: 99px; padding: 3px 11px; font-size: 14px; font-weight: 700; }
+
+/* The track fills what is left between the standings and the pads */
+.track-wrap { position: relative; display: flex; flex: 1; min-height: 200px; }
+.track-wrap .topview { flex: 1; }
+.tv-flash { position: absolute; top: 44%; inset-inline-start: 50%; transform: translateX(-50%); z-index: 7;
+  font-family: var(--display); font-weight: 900; font-size: 26px; color: #fff;
+  text-shadow: 0 2px 0 var(--ink), 0 0 10px rgba(0, 0, 0, .5); white-space: nowrap; pointer-events: none; }
+.tv-flash.bad { color: var(--coral); }
+.st.home .prog i { background: var(--mint); }
+.st:disabled { opacity: 1; }
+.race-row.won { background: var(--orange); }
