@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const { ALL_WORDS, CHARADES_WORDS } = require('./words');
 const { ALL_QUESTIONS, CATEGORIES } = require('./questions');
+const { ALL_TRIVIA, TRIVIA_CATEGORIES, ADULT: ADULT_CAT } = require('./trivia-questions');
 const { CHARACTERS } = require('./characters');
 const CHARACTER_IDS = new Set(CHARACTERS.map((c) => c.id));
 
@@ -27,9 +28,17 @@ const LIKELY_SECOND_CHOICES = [10, 15, 30];
 const LIKELY_REVEAL_MS = 8000; // the reveal moves on by itself after this
 const LIKELY_CATS = ['Mixed'].concat(CATEGORIES);
 const MAX_QUESTION = 90;
+const TRIVIA_COUNT_CHOICES = [5, 10, 15, 20];
+const TRIVIA_SECOND_CHOICES = [10, 15, 20, 30];
+const TRIVIA_REVEAL_MS = 7000;  // how long the right answer stays up
+const TRIVIA_BOARD_MS = 4000;   // the standings between questions
+// 1,000 a question: half for being right, half for how much clock was left. Being
+// right is worth more than being quick, so a fast guess never beats a slow answer.
+const TRIVIA_RIGHT_POINTS = 500;
+const TRIVIA_SPEED_POINTS = 500;
 const IDLE_ROOM_MS = 6 * 60 * 60 * 1000;
 const CODE_CHARS = '0123456789';
-const GAMES = ['imposter', 'charades', 'hearts', 'whoami', 'likely'];
+const GAMES = ['imposter', 'charades', 'hearts', 'whoami', 'likely', 'trivia'];
 const SUITS = ['H', 'D', 'C', 'S'];
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 
@@ -181,12 +190,14 @@ function createStore(opts = {}) {
       stage: 'lobby',
       settings: { imposters: 1, teamCount: 2, turnSeconds: 60, deck: 'full', decks: 1, table: 'messy',
         likelyRounds: 10, likelyCat: 'Mixed', likelySelf: false, likelyVoters: true, likelySeconds: 15,
+        triviaCount: 10, triviaSeconds: 15, triviaCats: [], triviaNoRepeat: true, triviaShowWho: true,
         lang: LANGS.includes(lang) ? lang : 'en' },
       players: [],
       imposter: null,
       imposterScore: { crew: 0, imposters: 0 },
       usedWordKeys: new Set(),
       usedQuestionIds: new Set(),
+      usedTriviaIds: new Set(),
       playStart: null, playGame: null, playPlayers: 0, lastGame: null,
       charades: null,
       hearts: null,
@@ -325,6 +336,14 @@ function createStore(opts = {}) {
         const keep = current && current !== playerId ? he.order.indexOf(current) : -1;
         he.turn = keep >= 0 ? keep : he.turn % he.order.length;
       } else he.turn = 0;
+    }
+    const tvr = room.trivia;
+    if (tvr) {
+      delete tvr.answers[playerId];
+      delete tvr.scores[playerId];
+      delete tvr.gained[playerId];
+      if (room.players.length < 2 && tvr.step !== 'over') finishTrivia(room);
+      else maybeRevealTrivia(room);
     }
     const lk = room.likely;
     if (lk) {
@@ -820,7 +839,11 @@ function createStore(opts = {}) {
   // Questions never repeat in a room until the chosen pool runs dry.
   function likelyPool(room) {
     const cat = room.likely.cat;
-    const all = cat === 'Mixed' ? ALL_QUESTIONS : ALL_QUESTIONS.filter((q) => q.category === cat);
+    // "Mixed" means everything except 18+. That one is never picked for you: the host
+    // has to choose it by name, the same rule as Trivia.
+    const all = cat === 'Mixed'
+      ? ALL_QUESTIONS.filter((q) => q.category !== ADULT_CAT)
+      : ALL_QUESTIONS.filter((q) => q.category === cat);
     const fresh = all.filter((q) => !room.usedQuestionIds.has(q.id));
     if (fresh.length) return fresh;
     room.usedQuestionIds.clear(); // the pool ran dry: start it over rather than stop the game
@@ -1009,6 +1032,175 @@ function createStore(opts = {}) {
     return lk;
   }
 
+  // ================= Trivia =================
+  // The clock is the whole game, so the server owns it. A phone sends the answer it
+  // tapped and nothing else: the time is taken here, from the server's own clock, so
+  // a slow phone is not punished and a doctored one cannot claim it answered in 0.1s.
+
+  function triviaPool(room) {
+    const tv = room.trivia;
+    const chosen = (tv ? tv.cats : []).filter((c) => TRIVIA_CATEGORIES.includes(c));
+    // Nothing picked means everything except 18+. That one is only ever played when
+    // the host names it.
+    const all = chosen.length
+      ? ALL_TRIVIA.filter((q) => chosen.includes(q.category))
+      : ALL_TRIVIA.filter((q) => !q.adult);
+    if (!tv) return all;
+    // Never the same question twice in one round, whatever else is going on. The
+    // night's memory can run dry and reset mid-round; this round's cannot.
+    const unseen = all.filter((q) => !tv.asked.has(q.id));
+    const base = unseen.length ? unseen : all;
+    if (!tv.noRepeat) return base;
+    const fresh = base.filter((q) => !room.usedTriviaIds.has(q.id));
+    if (fresh.length) return fresh;
+    room.usedTriviaIds.clear(); // every question has been asked tonight: start over
+    return base;
+  }
+
+  function pickTriviaQuestion(room) {
+    const pool = triviaPool(room);
+    if (!pool.length) return null;
+    const q = pool[randInt(pool.length)];
+    room.usedTriviaIds.add(q.id);
+    room.trivia.asked.add(q.id);
+    // The answers are shuffled per question, so the right one is not always in the
+    // same corner and nobody can learn the shape of the bank.
+    const order = shuffle([0, 1, 2, 3]);
+    return {
+      id: q.id, text: q.text, textHe: q.textHe,
+      category: q.category, categoryHe: q.categoryHe, adult: q.adult,
+      answers: order.map((i) => q.answers[i]),
+      answersHe: order.map((i) => q.answersHe[i]),
+      right: order.indexOf(q.right),
+    };
+  }
+
+  function startTrivia(room) {
+    if (room.players.length < 2) throw new GameError('Trivia needs at least 2 bros');
+    stopAllTimers(room);
+    room.stage = 'trivia';
+    const st = room.settings;
+    room.trivia = {
+      step: 'question',
+      index: 0,
+      count: TRIVIA_COUNT_CHOICES.includes(st.triviaCount) ? st.triviaCount : 10,
+      seconds: TRIVIA_SECOND_CHOICES.includes(st.triviaSeconds) ? st.triviaSeconds : 15,
+      cats: Array.isArray(st.triviaCats) ? st.triviaCats.slice() : [],
+      noRepeat: st.triviaNoRepeat !== false,
+      showWho: st.triviaShowWho !== false,
+      q: null,
+      asked: new Set(),   // this round's questions, so a round never repeats itself
+      answers: {},        // playerId -> { pick, ms }
+      scores: {},         // playerId -> running total
+      gained: {},         // what the last question was worth, for the reveal
+      rank: {},           // standing before this question, for the movement column
+      right: {},          // how many each bro has got right
+      fast: {},           // total answer time, for the "fastest finger" prize
+      answered: {},       // how many each bro actually answered
+      last: {},           // the last answer time, for "ice cold"
+      endsAt: null,
+      askedAt: 0,
+    };
+    for (const p of room.players) { room.trivia.scores[p.id] = 0; room.trivia.right[p.id] = 0; room.trivia.fast[p.id] = 0; room.trivia.answered[p.id] = 0; }
+    newTriviaQuestion(room);
+  }
+
+  function standing(tv, players) {
+    return players.map((p) => p.id).sort((a, b) => (tv.scores[b] || 0) - (tv.scores[a] || 0));
+  }
+
+  function newTriviaQuestion(room) {
+    const tv = room.trivia;
+    stopTimer(room, 'trivia');
+    // Remember where everyone stood, so the board can show who is climbing.
+    standing(tv, room.players).forEach((id, i) => { tv.rank[id] = i + 1; });
+    tv.index += 1;
+    tv.step = 'question';
+    tv.answers = {};
+    tv.gained = {};
+    tv.q = pickTriviaQuestion(room);
+    if (!tv.q) { finishTrivia(room); return; } // no category left to draw from
+    tv.askedAt = now();
+    tv.endsAt = now() + tv.seconds * 1000;
+    setTimer(room, 'trivia', tv.seconds * 1000, () => revealTrivia(room));
+  }
+
+  // Everyone is in: no reason to watch the rest of the clock drain.
+  function maybeRevealTrivia(room) {
+    const tv = room.trivia;
+    if (!tv || tv.step !== 'question') return;
+    if (room.players.every((p) => tv.answers[p.id])) revealTrivia(room);
+  }
+
+  function revealTrivia(room) {
+    const tv = room.trivia;
+    if (!tv || tv.step !== 'question') return;
+    stopTimer(room, 'trivia');
+    const total = tv.seconds * 1000;
+    for (const p of room.players) {
+      const a = tv.answers[p.id];
+      if (!a) { tv.gained[p.id] = 0; continue; }
+      tv.answered[p.id] = (tv.answered[p.id] || 0) + 1;
+      tv.fast[p.id] = (tv.fast[p.id] || 0) + a.ms;
+      tv.last[p.id] = a.ms;
+      if (a.pick !== tv.q.right) { tv.gained[p.id] = 0; continue; }
+      // Right is worth half; the other half drains with the clock. Answering on the
+      // last tick still scores, it just scores the minimum.
+      const left = Math.max(0, total - a.ms) / total;
+      tv.gained[p.id] = TRIVIA_RIGHT_POINTS + Math.round(TRIVIA_SPEED_POINTS * left);
+      tv.right[p.id] = (tv.right[p.id] || 0) + 1;
+    }
+    for (const p of room.players) tv.scores[p.id] = (tv.scores[p.id] || 0) + (tv.gained[p.id] || 0);
+    tv.step = 'reveal';
+    tv.endsAt = now() + TRIVIA_REVEAL_MS;
+    setTimer(room, 'trivia', TRIVIA_REVEAL_MS, () => afterTriviaReveal(room));
+  }
+
+  function afterTriviaReveal(room) {
+    const tv = room.trivia;
+    if (!tv || tv.step !== 'reveal') return;
+    stopTimer(room, 'trivia');
+    if (tv.index >= tv.count) { finishTrivia(room); return; }
+    // The standings get a moment of their own, so a comeback is visible.
+    tv.step = 'board';
+    tv.endsAt = now() + TRIVIA_BOARD_MS;
+    setTimer(room, 'trivia', TRIVIA_BOARD_MS, () => newTriviaQuestion(room));
+  }
+
+  // Three prizes off the night's own numbers. Each needs someone it actually fits,
+  // so a quiet game hands out nothing rather than something made up.
+  function triviaPrizes(room) {
+    const tv = room.trivia;
+    const ids = room.players.map((p) => p.id);
+    const out = [];
+    const answeredSome = ids.filter((id) => (tv.answered[id] || 0) > 0);
+    if (answeredSome.length) {
+      const quick = answeredSome.slice().sort((a, b) => (tv.fast[a] / tv.answered[a]) - (tv.fast[b] / tv.answered[b]))[0];
+      out.push({ key: 'fastest', playerId: quick, ms: Math.round(tv.fast[quick] / tv.answered[quick]) });
+      const slow = answeredSome.slice().sort((a, b) => (tv.fast[b] / tv.answered[b]) - (tv.fast[a] / tv.answered[a]))[0];
+      if (slow !== quick) out.push({ key: 'coldest', playerId: slow, ms: Math.round(tv.fast[slow] / tv.answered[slow]) });
+    }
+    // Someone who answered everything and got almost none of it right earned something.
+    const brave = ids.filter((id) => (tv.answered[id] || 0) === tv.index && (tv.right[id] || 0) * 2 < tv.index);
+    if (brave.length) out.push({ key: 'brave', playerId: brave[0], n: tv.right[brave[0]] || 0 });
+    return out;
+  }
+
+  function finishTrivia(room) {
+    const tv = room.trivia;
+    stopTimer(room, 'trivia');
+    tv.step = 'over';
+    tv.endsAt = null;
+    tv.prizes = triviaPrizes(room);
+  }
+
+  function requireTrivia(room, steps) {
+    const tv = room.trivia;
+    if (room.stage !== 'trivia' || !tv) throw new GameError('No Trivia game is running');
+    if (steps && !steps.includes(tv.step)) throw new GameError('Not now');
+    return tv;
+  }
+
   // ---------- actions ----------
 
   const HANDLERS = {
@@ -1146,6 +1338,7 @@ function createStore(opts = {}) {
       else if (room.game === 'charades') startCharades(room);
       else if (room.game === 'hearts') startHearts(room);
       else if (room.game === 'likely') startLikely(room);
+      else if (room.game === 'trivia') startTrivia(room);
       else startWhoami(room);
     } },
     toLobby: { host: true, fn(room) {
@@ -1269,6 +1462,59 @@ function createStore(opts = {}) {
       requireLikely(room, ['over']);
       startLikely(room);
     } },
+
+    // trivia
+    setTriviaCount: { host: true, fn(room, me, a) {
+      if (room.stage !== 'lobby') throw new GameError('Change this in the lobby');
+      if (!TRIVIA_COUNT_CHOICES.includes(Number(a.count))) throw new GameError('Pick 5, 10, 15 or 20 questions');
+      room.settings.triviaCount = Number(a.count);
+    } },
+    setTriviaSeconds: { host: true, fn(room, me, a) {
+      if (room.stage !== 'lobby') throw new GameError('Change this in the lobby');
+      if (!TRIVIA_SECOND_CHOICES.includes(Number(a.seconds))) throw new GameError('Pick 10, 15, 20 or 30 seconds');
+      room.settings.triviaSeconds = Number(a.seconds);
+    } },
+    toggleTriviaCat: { host: true, fn(room, me, a) {
+      if (room.stage !== 'lobby') throw new GameError('Change this in the lobby');
+      if (!TRIVIA_CATEGORIES.includes(a.cat)) throw new GameError('Unknown category');
+      const on = room.settings.triviaCats || [];
+      room.settings.triviaCats = on.includes(a.cat) ? on.filter((c) => c !== a.cat) : on.concat([a.cat]);
+    } },
+    setTriviaNoRepeat: { host: true, fn(room, me, a) {
+      if (room.stage !== 'lobby') throw new GameError('Change this in the lobby');
+      room.settings.triviaNoRepeat = !!a.on;
+    } },
+    setTriviaShowWho: { host: true, fn(room, me, a) {
+      if (room.stage !== 'lobby') throw new GameError('Change this in the lobby');
+      room.settings.triviaShowWho = !!a.on;
+    } },
+    triviaAnswer: { fn(room, me, a) {
+      const tv = requireTrivia(room, ['question']);
+      if (tv.answers[me.id]) throw new GameError('You already locked that in');
+      // Not clampInt: that would quietly turn a pick of 9 into "D" and lock a bro
+      // into an answer they never tapped.
+      const pick = Number(a.pick);
+      if (!Number.isInteger(pick) || pick < 0 || pick > 3) throw new GameError('Pick one of the four');
+      // The time is the server's, not the phone's, and it is never more than the
+      // question was open for.
+      const ms = Math.max(0, Math.min(now() - tv.askedAt, tv.seconds * 1000));
+      tv.answers[me.id] = { pick, ms };
+      maybeRevealTrivia(room);
+    } },
+    triviaReveal: { host: true, fn(room) { requireTrivia(room, ['question']); revealTrivia(room); } },
+    triviaNext: { host: true, fn(room) {
+      const tv = requireTrivia(room, ['reveal', 'board']);
+      if (tv.step === 'reveal') afterTriviaReveal(room);
+      else newTriviaQuestion(room);
+    } },
+    triviaSkip: { host: true, fn(room) {
+      const tv = requireTrivia(room, ['question']);
+      // A question nobody can answer should not cost the room a round.
+      tv.index -= 1;
+      newTriviaQuestion(room);
+    } },
+    triviaEnd: { host: true, fn(room) { requireTrivia(room); finishTrivia(room); } },
+    triviaAgain: { host: true, fn(room) { requireTrivia(room, ['over']); startTrivia(room); } },
 
     // charades
     startTurn: { fn(room, me) {
@@ -1632,6 +1878,53 @@ function createStore(opts = {}) {
       };
     }
 
+    const tv = room.trivia;
+    if (room.stage === 'trivia' && tv) {
+      const shown = tv.step === 'reveal' || tv.step === 'board' || tv.step === 'over';
+      const mine = tv.answers[me.id] || null;
+      const board = standing(tv, room.players).map((id, i) => ({
+        playerId: id,
+        place: i + 1,
+        score: tv.scores[id] || 0,
+        gained: tv.gained[id] || 0,
+        // Where they were before this question, so the client can draw the arrow.
+        was: tv.rank[id] || null,
+        right: tv.right[id] || 0,
+      }));
+      out.trivia = {
+        step: tv.step,
+        index: tv.index,
+        count: tv.count,
+        seconds: tv.seconds,
+        endsAt: tv.endsAt,
+        showWho: tv.showWho,
+        question: tv.q ? {
+          text: tv.q.text, textHe: tv.q.textHe,
+          category: tv.q.category, categoryHe: tv.q.categoryHe, adult: tv.q.adult,
+          answers: tv.q.answers, answersHe: tv.q.answersHe,
+        } : null,
+        // The right answer is not sent to anybody until the reveal. Neither is who
+        // picked what: during the question a phone learns only how many are in.
+        right: shown && tv.q ? tv.q.right : null,
+        myPick: mine ? mine.pick : null,
+        myMs: mine ? mine.ms : null,
+        myGain: shown ? (tv.gained[me.id] || 0) : null,
+        answeredCount: Object.keys(tv.answers).filter((id) => exists.has(id)).length,
+        picks: shown && tv.showWho
+          ? Object.keys(tv.answers).filter((id) => exists.has(id))
+            .map((id) => ({ playerId: id, pick: tv.answers[id].pick, ms: tv.answers[id].ms }))
+          : [],
+        quickest: shown ? (() => {
+          const ok = Object.keys(tv.answers).filter((id) => exists.has(id) && tv.answers[id].pick === (tv.q && tv.q.right));
+          if (!ok.length) return null;
+          const best = ok.sort((a, b) => tv.answers[a].ms - tv.answers[b].ms)[0];
+          return { playerId: best, ms: tv.answers[best].ms, points: tv.gained[best] || 0 };
+        })() : null,
+        board,
+        prizes: tv.step === 'over' ? (tv.prizes || []) : [],
+      };
+    }
+
     const lk = room.likely;
     if (room.stage === 'likely' && lk) {
       const voted = Object.keys(lk.votes).filter((id) => exists.has(id));
@@ -1677,4 +1970,4 @@ function createStore(opts = {}) {
   };
 }
 
-module.exports = { createStore, GameError, TEAMS, GAMES, MAX_PLAYERS, WORDS_PER_PLAYER, PEOPLE_PER_PLAYER, TALK_PER_PLAYER_MS, COUNTDOWN_MS };
+module.exports = { createStore, GameError, TEAMS, GAMES, MAX_PLAYERS, WORDS_PER_PLAYER, TRIVIA_COUNT_CHOICES, TRIVIA_SECOND_CHOICES, TRIVIA_CATEGORIES, PEOPLE_PER_PLAYER, TALK_PER_PLAYER_MS, COUNTDOWN_MS };

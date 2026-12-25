@@ -65,8 +65,15 @@
     hearts: { name: '3 of Hearts', color: 'var(--pink)', icon: 'heart' },
     whoami: { name: 'Guess Who', color: 'var(--blue)', icon: 'who' },
     likely: { name: 'Most Likely To', color: 'var(--orange)', icon: 'vote' },
+    trivia: { name: 'Trivia', color: 'var(--teal)', icon: 'ask' },
   };
-  const GAME_ORDER = ['imposter', 'charades', 'hearts', 'whoami', 'likely'];
+  const GAME_ORDER = ['imposter', 'charades', 'hearts', 'whoami', 'likely', 'trivia'];
+  const TRIVIA_COUNT_CHOICES = [5, 10, 15, 20];
+  const TRIVIA_SECOND_CHOICES = [10, 15, 20, 30];
+  // The order the host sees them in. 18+ sits last, on its own, and is never on by
+  // default: the server will not serve it unless it is picked here.
+  const TRIVIA_CATS = ['General', 'Movies & TV', 'Music', 'Sport', 'Science', 'History',
+    'Food', 'Israel', 'Gaming', 'Weird but true', '18+'];
   const LIKELY_ROUND_CHOICES = [5, 10, 15, 20];
   const LIKELY_SECOND_CHOICES = [10, 15, 30];
   const LIKELY_CATS = [
@@ -75,6 +82,7 @@
     ['Family', 'Holidays and the family table'],
     ['Awkward', 'Moments you want to forget'],
     ['Grown-up', 'Money, work and growing up'],
+    ['18+', 'Only if the host picks it'],
   ];
   const SUIT = { H: '\u2665\uFE0E', D: '\u2666\uFE0E', C: '\u2663\uFE0E', S: '\u2660\uFE0E' };
 
@@ -374,6 +382,7 @@
     edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
     mask: '<path d="M3 9c3-2 6-2 9 0 3-2 6-2 9 0-.5 5-3 8-6 8-1.5 0-2.3-1-3-2.5-.7 1.5-1.5 2.5-3 2.5-3 0-5.5-3-6-8z"/><circle cx="8" cy="11" r="1.2"/><circle cx="16" cy="11" r="1.2"/>',
     clock: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/>',
+    lock: '<rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 018 0v3"/>',
     heart: '<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/>',
     who: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
     camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
@@ -429,6 +438,12 @@
       { icon: 'vote', title: 'Vote in secret', text: 'Tap the bro who fits. Nobody sees your pick until the clock runs out.' },
       { icon: 'score', title: 'The reveal', text: 'Votes pop up together. Most votes wins the title, and a tie counts for everyone tied. Only 2 bros? See if you agree.' },
       { icon: 'crown', title: 'Titles of the night', text: 'After the last round, titles go out from all the votes.' },
+    ],
+    trivia: [
+      { icon: 'ask', title: 'One question, four answers', text: 'Everyone gets the same question on their own phone, with the same four answers.' },
+      { icon: 'clock', title: 'Answer before the clock', text: 'Tap one. You cannot change it, so do not hurry into the wrong one.' },
+      { icon: 'score', title: 'Right beats quick', text: '1,000 a question: 500 for being right, and up to 500 more for how much clock was left. A wrong answer scores nothing, however fast.' },
+      { icon: 'crown', title: 'Best of the night', text: 'Standings after every question, a podium at the end, and a few prizes nobody asked for.' },
     ],
   };
   const DIR_ICONS = { back: 1, next: 1, prev: 1 };
@@ -645,6 +660,13 @@
       if (n < 2) return { ok: false, hint: T('Need 1 more bro to start') };
       return { ok: true, hint: T('{bros} \u00B7 {n} rounds \u00B7 {cat}', { bros: plural(n, 'bro'), n: r.settings.likelyRounds, cat: esc(T(r.settings.likelyCat)) }) };
     }
+    if (r.game === 'trivia') {
+      if (n < 2) return { ok: false, hint: T('Need 1 more bro to start') };
+      const picked = r.settings.triviaCats || [];
+      return { ok: true, hint: T('{bros} \u00B7 {q} \u00B7 {s}s each', {
+        bros: plural(n, 'bro'), q: plural(r.settings.triviaCount, 'question'), s: r.settings.triviaSeconds,
+      }) + (picked.length ? ' \u00B7 ' + picked.map((c) => T(c)).join(', ') : '') };
+    }
     if (r.game === 'whoami') {
       if (n < 2) return { ok: false, hint: T('Need 1 more bro to start') };
       const missing = n - r.poolCount;
@@ -754,8 +776,14 @@
         '</section>' +
         '<section class="card flat col" style="padding:12px 14px;gap:8px">' +
           '<span class="set-name">' + T('Questions') + '<span class="set-sub">' + (cat ? T(cat[1]) : '') + '</span></span>' +
-          '<div class="cat-wrap">' + LIKELY_CATS.map((c) =>
-            '<button class="cat' + (st.likelyCat === c[0] ? ' on' : '') + '" data-act="likelyCat" data-cat="' + esc(c[0]) + '">' + esc(T(c[0])) + '</button>').join('') + '</div>' +
+          '<div class="cat-wrap">' + LIKELY_CATS.map((c) => {
+            const on = st.likelyCat === c[0];
+            // Same red badge as Trivia's, and the same rule: Mixed never includes it.
+            const style = c[0] === '18+'
+              ? ' style="border:3px solid var(--heart);' + (on ? 'background:var(--heart);color:#fff' : 'color:var(--heart)') + '"'
+              : '';
+            return '<button class="cat' + (on ? ' on' : '') + '" data-act="likelyCat" data-cat="' + esc(c[0]) + '"' + style + '>' + esc(T(c[0])) + '</button>';
+          }).join('') + '</div>' +
         '</section>' +
         '<section class="card flat col" style="padding:12px 14px;gap:12px">' +
           '<div class="set-row"><span class="set-name">' + T('Vote for yourself') + '<span class="set-sub">' + T(duo ? 'Always on with 2 bros' : 'Let a bro pick their own name') + '</span></span>' +
@@ -763,6 +791,48 @@
           '<div class="set-row"><span class="set-name">' + T('Show who voted') + '<span class="set-sub">' + T('Names under each bro at the reveal') + '</span></span>' +
             '<button class="toggle' + (st.likelyVoters ? ' on' : '') + '" data-act="likelyVoters" role="switch" aria-checked="' + !!st.likelyVoters + '" aria-label="' + T('Show who voted') + '"><i></i></button></div>' +
         '</section>';
+    }
+    if (r.game === 'trivia') {
+      const st = r.settings;
+      const picked = st.triviaCats || [];
+      if (!host) {
+        return '<section class="card flat col" style="padding:12px 14px;gap:6px">' +
+          '<span class="set-name">' + T('Trivia') + '</span>' +
+          '<span class="set-sub">' + T('{q} \u00b7 {s}s each \u00b7 {cat}', {
+            q: plural(st.triviaCount, 'question'), s: st.triviaSeconds,
+            cat: picked.length ? picked.map((c) => T(c)).join(', ') : T('A bit of everything'),
+          }) + '</span>' +
+        '</section>';
+      }
+      const seg = (act, attr, opts, cur) => '<div class="seg">' + opts.map((o) =>
+        '<button class="' + (cur === o[0] ? 'on' : '') + '" data-act="' + act + '" data-' + attr + '="' + o[0] + '">' + o[1] + '</button>').join('') + '</div>';
+      return '<section class="card flat col" style="padding:12px 14px;gap:12px">' +
+          '<div class="set-row stack"><span class="set-name">' + T('Questions') + '<span class="set-sub">' + T('How many this round') + '</span></span>' +
+            seg('triviaCount', 'count', TRIVIA_COUNT_CHOICES.map((n) => [String(n), String(n)]), String(st.triviaCount)) + '</div>' +
+          '<div class="set-row stack"><span class="set-name">' + T('Time per question') + '<span class="set-sub">' + T('Answer faster, score more') + '</span></span>' +
+            seg('triviaSeconds', 'seconds', TRIVIA_SECOND_CHOICES.map((n) => [String(n), n + 's']), String(st.triviaSeconds)) + '</div>' +
+        '</section>' +
+        '<section class="card flat col" style="padding:12px 14px;gap:8px">' +
+          '<span class="set-name">' + T('Categories') + '<span class="set-sub">' + T('Pick any. None picked means all of them \u2014 except 18+.') + '</span></span>' +
+          '<div class="cat-wrap">' + TRIVIA_CATS.map((c) => {
+            const on = picked.includes(c);
+            const adult = c === '18+';
+            const style = adult
+              ? ' style="border-color:var(--heart);' + (on ? 'background:var(--heart);color:#fff' : 'color:var(--heart)') + '"'
+              : '';
+            return '<button class="cat' + (on ? ' on' : '') + '" data-act="triviaCat" data-cat="' + esc(c) + '"' + style +
+              ' aria-pressed="' + on + '">' + esc(T(c)) + '</button>';
+          }).join('') + '</div>' +
+          '<p class="room-tip">' + T('18+ never comes up unless you pick it here.') + '</p>' +
+        '</section>' +
+        '<section class="card flat col" style="padding:12px 14px;gap:12px">' +
+          '<div class="set-row"><span class="set-name">' + T('Never repeat a question') + '<span class="set-sub">' + T('Across every round tonight') + '</span></span>' +
+            '<button class="toggle' + (st.triviaNoRepeat ? ' on' : '') + '" data-act="triviaNoRepeat" role="switch" aria-checked="' + !!st.triviaNoRepeat + '" aria-label="' + T('Never repeat a question') + '"><i></i></button></div>' +
+          '<div class="set-row"><span class="set-name">' + T('Show who answered what') + '<span class="set-sub">' + T('On the reveal') + '</span></span>' +
+            '<button class="toggle' + (st.triviaShowWho ? ' on' : '') + '" data-act="triviaShowWho" role="switch" aria-checked="' + !!st.triviaShowWho + '" aria-label="' + T('Show who answered what') + '"><i></i></button></div>' +
+        '</section>' +
+        '<section class="card flat dashed" style="padding:14px;text-align:center">' +
+          T('1,000 points a question \u2014 500 for right, up to 500 for speed') + '</section>';
     }
     if (r.game === 'whoami') {
       return peopleBox() +
@@ -795,9 +865,10 @@
     "charades": "<svg aria-hidden=\"true\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 164 150\"><path d=\"M52 16 H112 Q124 16 124 28 V48 Q124 60 112 60 H90 L80 72 L76 60 H52 Q40 60 40 48 V28 Q40 16 52 16Z\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.5\" stroke-linejoin=\"round\"/><text x=\"82\" y=\"49\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"31\" fill=\"#2E211E\">BLA</text><path d=\"M46 68L118 10\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"13\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><path d=\"M46 68L118 10\" fill=\"none\" stroke=\"#F2614C\" stroke-width=\"6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><g transform=\"translate(38 104) scale(1 1) rotate(-14)\"><path d=\"M-9 -4L-15 -25M-2 -8L-4 -31M6 -8L8 -29M13 -2L20 -20M-12 8L-25 -1\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"19\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><circle cx=\"1\" cy=\"6\" r=\"20\" fill=\"#2E211E\"/><path d=\"M-9 -4L-15 -25M-2 -8L-4 -31M6 -8L8 -29M13 -2L20 -20M-12 8L-25 -1\" fill=\"none\" stroke=\"#fff\" stroke-width=\"10.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><circle cx=\"1\" cy=\"6\" r=\"15.5\" fill=\"#fff\"/><path d=\"M-15 19 H17 V34 H-15Z\" fill=\"#F2614C\" stroke=\"#2E211E\" stroke-width=\"4.5\" stroke-linejoin=\"round\"/><path d=\"M-5 4v8M2 3v9M9 4v8\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /></g><g transform=\"translate(126 104) scale(-1 1) rotate(-14)\"><path d=\"M-9 -4L-15 -25M-2 -8L-4 -31M6 -8L8 -29M13 -2L20 -20M-12 8L-25 -1\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"19\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><circle cx=\"1\" cy=\"6\" r=\"20\" fill=\"#2E211E\"/><path d=\"M-9 -4L-15 -25M-2 -8L-4 -31M6 -8L8 -29M13 -2L20 -20M-12 8L-25 -1\" fill=\"none\" stroke=\"#fff\" stroke-width=\"10.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /><circle cx=\"1\" cy=\"6\" r=\"15.5\" fill=\"#fff\"/><path d=\"M-15 19 H17 V34 H-15Z\" fill=\"#F2614C\" stroke=\"#2E211E\" stroke-width=\"4.5\" stroke-linejoin=\"round\"/><path d=\"M-5 4v8M2 3v9M9 4v8\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /></g><path d=\"M8 76L2 70M6 92H-1M156 76L162 70M158 92H165M82 94V84M70 98L64 91M94 98L100 91\" fill=\"none\" stroke=\"#fff\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /></svg>",
     "hearts": "<svg aria-hidden=\"true\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 164 150\"><g transform=\"translate(42 84) rotate(-24)\"><rect x=\"-26\" y=\"-35\" width=\"52\" height=\"70\" rx=\"10\" fill=\"#9C90EE\" stroke=\"#2E211E\" stroke-width=\"4.500\"/><rect x=\"-18\" y=\"-27\" width=\"36\" height=\"54\" rx=\"6\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"2.500\"/><path d=\"M0 14 C-22 -2 -17 -17 -8 -17 Q-2 -17 0 -10 Q2 -17 8 -17 C17 -17 22 -2 0 14Z\" transform=\"scale(.6)\" fill=\"#2E211E\"/></g><g transform=\"translate(122 84) rotate(24)\"><rect x=\"-26\" y=\"-35\" width=\"52\" height=\"70\" rx=\"10\" fill=\"#4A97E8\" stroke=\"#2E211E\" stroke-width=\"4.500\"/><rect x=\"-18\" y=\"-27\" width=\"36\" height=\"54\" rx=\"6\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"2.500\"/><path d=\"M0 14 C-22 -2 -17 -17 -8 -17 Q-2 -17 0 -10 Q2 -17 8 -17 C17 -17 22 -2 0 14Z\" transform=\"scale(.6)\" fill=\"#2E211E\"/></g><g transform=\"translate(82 74) scale(1.3)\"><g transform=\"translate(0 0) rotate(0)\"><rect x=\"-26\" y=\"-35\" width=\"52\" height=\"70\" rx=\"10\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.500\"/><text x=\"-15\" y=\"-15\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"18\" fill=\"#2E211E\">3</text><path d=\"M0 14 C-22 -2 -17 -17 -8 -17 Q-2 -17 0 -10 Q2 -17 8 -17 C17 -17 22 -2 0 14Z\" transform=\"translate(3 -20) scale(.52)\" fill=\"#E8394A\"/><path d=\"M0 14 C-22 -2 -17 -17 -8 -17 Q-2 -17 0 -10 Q2 -17 8 -17 C17 -17 22 -2 0 14Z\" transform=\"translate(3 1) scale(.52)\" fill=\"#E8394A\"/><path d=\"M0 14 C-22 -2 -17 -17 -8 -17 Q-2 -17 0 -10 Q2 -17 8 -17 C17 -17 22 -2 0 14Z\" transform=\"translate(3 22) scale(.52 -.52)\" fill=\"#E8394A\"/></g></g></svg>",
     "whoami": "<svg aria-hidden=\"true\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 164 150\"><g transform=\"translate(82 78) rotate(-5)\"><rect x=\"-44\" y=\"-54\" width=\"88\" height=\"112\" rx=\"8\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.500\"/><rect x=\"-34\" y=\"-44\" width=\"68\" height=\"70\" rx=\"4\" fill=\"#FFD98A\" stroke=\"#2E211E\" stroke-width=\"3\"/><path d=\"M-28 25 C-28 6 -14 4 -9 2 C-22 -8 -20 -34 0 -34 C20 -34 22 -8 9 2 C14 4 28 6 28 25Z\" fill=\"#2E211E\"/><text x=\"0\" y=\"1\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"34\" fill=\"#fff\">?</text><path d=\"M-22 42H22\" fill=\"none\" stroke=\"#CDBFB4\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /></g><g transform=\"translate(86 22) rotate(-5)\"><rect x=\"-19\" y=\"-9\" width=\"38\" height=\"17\" fill=\"#F2614C\" stroke=\"#2E211E\" stroke-width=\"3.500\"/></g><g transform=\"rotate(-14 20 66)\"><text x=\"20\" y=\"66\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"36\" fill=\"#fff\">?</text></g><g transform=\"rotate(14 146 98)\"><text x=\"146\" y=\"98\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"42\" fill=\"#fff\">?</text></g></svg>",
-    "likely": "<svg aria-hidden=\"true\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 164 150\"><g transform=\"rotate(-9 86 56)\"><rect x=\"58\" y=\"16\" width=\"56\" height=\"44\" rx=\"8\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.5\"/><path d=\"M70 38 l7 8 l16 -19\" fill=\"none\" stroke=\"#F2614C\" stroke-width=\"6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g><rect x=\"30\" y=\"64\" width=\"104\" height=\"66\" rx=\"14\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.5\"/><rect x=\"54\" y=\"76\" width=\"56\" height=\"11\" rx=\"5.5\" fill=\"#2E211E\"/><path d=\"M48 104 v14 M62 100 v18 M76 104 v14\" stroke=\"#2E211E\" stroke-width=\"4\" stroke-linecap=\"round\"/><path d=\"M96 112 l7 7 l14 -16\" fill=\"none\" stroke=\"#5CCBA6\" stroke-width=\"5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M14 42 L14 20 L26 30 L35 14 L44 30 L56 20 L56 42 Z\" fill=\"#F4AC36\" stroke=\"#2E211E\" stroke-width=\"4.5\" stroke-linejoin=\"round\"/></svg>"
+    "likely": "<svg aria-hidden=\"true\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 164 150\"><g transform=\"rotate(-9 86 56)\"><rect x=\"58\" y=\"16\" width=\"56\" height=\"44\" rx=\"8\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.5\"/><path d=\"M70 38 l7 8 l16 -19\" fill=\"none\" stroke=\"#F2614C\" stroke-width=\"6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g><rect x=\"30\" y=\"64\" width=\"104\" height=\"66\" rx=\"14\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.5\"/><rect x=\"54\" y=\"76\" width=\"56\" height=\"11\" rx=\"5.5\" fill=\"#2E211E\"/><path d=\"M48 104 v14 M62 100 v18 M76 104 v14\" stroke=\"#2E211E\" stroke-width=\"4\" stroke-linecap=\"round\"/><path d=\"M96 112 l7 7 l14 -16\" fill=\"none\" stroke=\"#5CCBA6\" stroke-width=\"5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M14 42 L14 20 L26 30 L35 14 L44 30 L56 20 L56 42 Z\" fill=\"#F4AC36\" stroke=\"#2E211E\" stroke-width=\"4.5\" stroke-linejoin=\"round\"/></svg>",
+    "trivia": "<svg aria-hidden=\"true\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 164 150\"><rect x=\"20\" y=\"26\" width=\"86\" height=\"66\" rx=\"12\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.5\"/><path d=\"M44 92 L40 112 L62 92 Z\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.5\" stroke-linejoin=\"round\"/><path d=\"M50 48 a12 12 0 1 1 13 18 v6\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"7\" stroke-linecap=\"round\"/><circle cx=\"63\" cy=\"79\" r=\"4.6\" fill=\"#2E211E\"/><path d=\"M112 108 L120 124 L136 112\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M126 20 L118 44 h12 l-3 20 L146 38 h-12 z\" fill=\"#F4AC36\" stroke=\"#2E211E\" stroke-width=\"4.5\" stroke-linejoin=\"round\"/></svg>"
   };
-  const GAME_LINES = { imposter: 'One of you is faking', charades: 'Act, no talking', hearts: 'Draw it and win', whoami: 'Who did you get?', likely: 'Vote for a bro' };
+  const GAME_LINES = { imposter: 'One of you is faking', charades: 'Act, no talking', hearts: 'Draw it and win', whoami: 'Who did you get?', likely: 'Vote for a bro', trivia: 'Fast and right wins' };
 
   function roomPlayers() {
     const r = state.room;
@@ -1739,6 +1810,187 @@
     return gameScreen('', head, ask + body);
   }
 
+  // ---------- trivia ----------
+
+  const TV_SHAPES = ['a', 'b', 'c', 'd'];
+  const TV_SHAPE_SVG = [
+    '<svg width="17" height="16" viewBox="0 0 20 18" aria-hidden="true"><path d="M10 2 L18 16 H2 Z" fill="#fff" stroke="#2E211E" stroke-width="2.6" stroke-linejoin="round"/></svg>',
+    '<svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 1 L17 9 L9 17 L1 9 Z" fill="#fff" stroke="#2E211E" stroke-width="2.6" stroke-linejoin="round"/></svg>',
+    '<svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="7" fill="#fff" stroke="#2E211E" stroke-width="2.6"/></svg>',
+    '<svg width="15" height="15" viewBox="0 0 18 18" aria-hidden="true"><rect x="2" y="2" width="14" height="14" rx="3" fill="#fff" stroke="#2E211E" stroke-width="2.6"/></svg>',
+  ];
+  const TV_TICK = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#2E211E" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13 l5 5 L19 6"/></svg>';
+  const TV_CROSS = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"><path d="M6 6 l12 12M18 6 l-12 12"/></svg>';
+  const TV_BOLT = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 L5 14 h6 l-1 8 L19 10 h-6z" fill="#F4AC36" stroke="#2E211E" stroke-width="2.6" stroke-linejoin="round"/></svg>';
+
+  const tvSecs = (ms) => T('{n}s', { n: (ms / 1000).toFixed(1).replace(/\.0$/, '') });
+
+  function triviaQuestionCard(tv) {
+    const q = tv.question;
+    if (!q) return '';
+    return '<div class="tq-card"><span class="tq-cat">' +
+      T('Question {n} of {of}', { n: tv.index, of: tv.count }) + ' \u00b7 ' + esc(loc(q.category, q.categoryHe)) +
+      (q.adult ? ' <span class="tq-18">18+</span>' : '') + '</span>' +
+      '<b class="tq-text">' + esc(loc(q.text, q.textHe)) + '</b></div>';
+  }
+
+  function triviaAnswers(tv) {
+    const q = tv.question;
+    const shown = tv.right !== null && tv.right !== undefined;
+    const list = loc(q.answers, q.answersHe);
+    // Who picked what, grouped per answer. Only ever sent after the reveal.
+    const by = [[], [], [], []];
+    for (const pick of tv.picks || []) if (by[pick.pick]) by[pick.pick].push(pick.playerId);
+    return '<div class="ans-grid">' + list.map((text, i) => {
+      let cls = 'ans ' + TV_SHAPES[i];
+      let mark = '';
+      let who = '';
+      if (!shown && tv.myPick === i) { cls += ' picked'; mark = '<span class="mark">' + icon('lock', 20, 3) + '</span>'; }
+      if (shown) {
+        if (i === tv.right) { cls += ' right'; mark = '<span class="mark ok">' + TV_TICK + '</span>'; }
+        else if (i === tv.myPick) { cls += ' wrong'; mark = '<span class="mark no">' + TV_CROSS + '</span>'; }
+        else cls += ' dim';
+        if (tv.showWho) {
+          const faces = by[i].map(player).filter(Boolean);
+          who = '<span class="tv-who">' + (faces.length
+            ? faces.map((pl) => avatar(pl, 'xs')).join('')
+            : '<span class="tv-none">' + T('nobody') + '</span>') + '</span>';
+        }
+      }
+      // Locked in, or the question is over: the tiles stop being buttons.
+      const dead = shown || tv.myPick !== null;
+      return '<button class="' + cls + '" data-act="triviaAnswer" data-pick="' + i + '"' + dis(dead) +
+        ' aria-label="' + esc(text) + '"><span class="tv-top"><span class="shape">' + TV_SHAPE_SVG[i] + '</span>' +
+        '<span>' + esc(text) + '</span></span>' + who + mark + '</button>';
+    }).join('') + '</div>';
+  }
+
+  function triviaQuestion(tv) {
+    const left = Math.max(0, (tv.endsAt || 0) - now());
+    const pct = Math.max(0, Math.min(100, Math.round((left / (tv.seconds * 1000)) * 100)));
+    const locked = tv.myPick !== null;
+    const waiting = Math.max(0, (state.room.players.length - tv.answeredCount));
+    const note = locked
+      ? '<div class="locked-note">' + icon('lock', 20, 3) +
+        T('Locked in at {t} \u2014 waiting for {n}', { t: tvSecs(tv.myMs || 0), n: plural(waiting, 'more bro') }) + '</div>'
+      : '<div class="locked-note">' + T('{n} of {of} bros have answered', { n: tv.answeredCount, of: state.room.players.length }) + '</div>';
+    return '<div class="tbar' + (pct > 55 ? '' : (pct > 25 ? ' tv-mid' : ' low')) + '"><i style="width:' + pct + '%"></i></div>' +
+      triviaAnswers(tv) + note +
+      (state.me.isHost ? '<div class="row" style="gap:8px"><button class="cta ghost" data-act="triviaSkip">' + T('Skip this one') + '</button>' +
+        '<button class="cta ghost" data-act="triviaReveal">' + T('Show the answer') + '</button></div>' : '') +
+      '<div class="grow"></div>';
+  }
+
+  function triviaReveal(tv) {
+    const gain = tv.myGain || 0;
+    const right = tv.myPick === tv.right;
+    const said = tv.myPick === null
+      ? { head: T('You sat that one out'), sub: T('No answer, no points. The clock does not wait.') }
+      : right
+        ? { head: T('Right, in {t}', { t: tvSecs(tv.myMs || 0) }), sub: T('500 for getting it, {n} for the clock you had left.', { n: Math.max(0, gain - 500) }) }
+        : { head: T('Not this time'), sub: T('A wrong answer scores nothing, however fast it was.') };
+    const quick = tv.quickest ? player(tv.quickest.playerId) : null;
+    return triviaAnswers(tv) +
+      '<div class="tv-pop"><span class="big' + (gain ? '' : ' zero') + '">+' + gain + '</span>' +
+      '<span class="say"><b>' + esc(said.head) + '</b><span>' + esc(said.sub) + '</span></span></div>' +
+      (quick ? '<div class="sb"><div class="sb-row tv-lead"><span class="tv-pos">' + TV_BOLT + '</span>' + avatar(quick, 'sm') +
+        '<span class="tv-nm">' + T('Quickest: {name}, {t}', { name: '<bdi>' + esc(quick.name) + '</bdi>', t: tvSecs(tv.quickest.ms) }) + '</span>' +
+        '<span class="pts">+' + tv.quickest.points + '</span></div></div>' : '') +
+      '<div class="grow"></div>' +
+      (state.me.isHost ? '<button class="cta" data-act="triviaNext">' + T('Next question') + '</button>' : '');
+  }
+
+  function triviaBoard(tv) {
+    const leader = tv.board[0] ? player(tv.board[0].playerId) : null;
+    const rows = tv.board.map((b) => {
+      const pl = player(b.playerId);
+      if (!pl) return '';
+      const me = b.playerId === state.me.id;
+      const moved = b.was ? b.was - b.place : 0;
+      const dir = moved > 0 ? 'up' : moved < 0 ? 'down' : 'same';
+      const tag = moved > 0 ? '+' + moved : moved < 0 ? String(moved) : '\u2014';
+      return '<div class="sb-row' + (b.place === 1 ? ' tv-lead' : '') + (me ? ' me' : '') + '" data-key="sb' + esc(b.playerId) + '">' +
+        '<span class="tv-pos">' + b.place + '</span>' + avatar(pl, 'sm') +
+        '<span class="tv-nm"><bdi>' + esc(pl.name) + '</bdi>' + (me ? ' ' + T('(you)') : '') + '</span>' +
+        '<span class="mv ' + dir + '">' + tag + '</span>' +
+        '<span class="pts">' + b.score.toLocaleString('en-US') + '</span></div>';
+    }).join('');
+    return '<h1 class="display h1" style="text-align:center">' +
+      (leader ? T('{name} is out in front', { name: '<bdi>' + esc(leader.name) + '</bdi>' }) : T('Standings')) + '</h1>' +
+      '<div class="sb">' + rows + '</div><div class="grow"></div>' +
+      '<p class="start-hint">' + T('Next question coming up\u2026') + '</p>' +
+      (state.me.isHost ? '<button class="cta" data-act="triviaNext">' + T('Next question') + '</button>' : '');
+  }
+
+  const TV_PRIZES = {
+    fastest: { emoji: '\u26A1', title: 'Fastest finger' },
+    coldest: { emoji: '\uD83E\uDDCA', title: 'Ice cold' },
+    brave: { emoji: '\uD83C\uDFAF', title: 'Answered everything' },
+  };
+
+  function triviaOver(tv) {
+    const top = tv.board.slice(0, 3);
+    const rest = tv.board.slice(3);
+    const winner = top[0] ? player(top[0].playerId) : null;
+    const order = top.length === 3 ? [top[1], top[0], top[2]] : top.length === 2 ? [top[1], top[0]] : top;
+    const heights = top.length === 3 ? [96, 130, 70] : top.length === 2 ? [96, 130] : [130];
+    const bgs = top.length === 3 ? ['#E8E2D4', 'var(--yellow)', 'var(--pink)'] : top.length === 2 ? ['#E8E2D4', 'var(--yellow)'] : ['var(--yellow)'];
+    const pod = '<div class="podium">' + order.map((b, i) => {
+      const pl = player(b.playerId);
+      if (!pl) return '';
+      return '<div class="step" data-key="pod' + esc(b.playerId) + '">' + (b.place === 1 ? icon('crown', 30, 3) : '') + avatar(pl, 'lg') +
+        '<b><bdi>' + esc(pl.name) + '</bdi></b><span>' + T('{n} pts', { n: b.score.toLocaleString('en-US') }) + '</span>' +
+        '<div class="block" style="height:' + heights[i] + 'px;background:' + bgs[i] + '">' + b.place + '</div></div>';
+    }).join('') + '</div>';
+    const others = rest.map((b) => {
+      const pl = player(b.playerId);
+      if (!pl) return '';
+      return '<div class="sb-row" data-key="ov' + esc(b.playerId) + '"><span class="tv-pos">' + b.place + '</span>' + avatar(pl, 'sm') +
+        '<span class="tv-nm"><bdi>' + esc(pl.name) + '</bdi></span><span class="pts">' + b.score.toLocaleString('en-US') + '</span></div>';
+    }).join('');
+    const prizes = (tv.prizes || []).map((pz) => {
+      const pl = player(pz.playerId);
+      const meta = TV_PRIZES[pz.key];
+      if (!pl || !meta) return '';
+      const sub = pz.key === 'brave'
+        ? T('{name} \u2014 answered every question, got {n}', { name: '<bdi>' + esc(pl.name) + '</bdi>', n: pz.n })
+        : T('{name} \u2014 {t} on average', { name: '<bdi>' + esc(pl.name) + '</bdi>', t: tvSecs(pz.ms) });
+      return '<div class="award"><span class="emoji">' + meta.emoji + '</span><span class="aw-text">' +
+        '<b class="aw-title">' + T(meta.title) + '</b><span class="aw-sub">' + sub + '</span></span></div>';
+    }).join('');
+    return '<h1 class="display h1">' + (winner ? T('{name} takes it', { name: '<bdi>' + esc(winner.name) + '</bdi>' }) : T('That is the lot')) + '</h1>' +
+      '<div class="muted">' + T('{q} \u00b7 {name} got {n} of them', {
+        q: plural(tv.index, 'question'),
+        name: winner ? '<bdi>' + esc(winner.name) + '</bdi>' : '\u2014',
+        n: top[0] ? top[0].right : 0,
+      }) + '</div>' + pod +
+      (others ? '<div class="sb">' + others + '</div>' : '') +
+      (prizes ? '<span class="set-name" style="font-size:15px">' + T('Prizes nobody asked for') + '</span>' +
+        '<div class="col" style="gap:8px">' + prizes + '</div>' : '') +
+      '<div class="grow"></div>' +
+      (state.me.isHost
+        ? '<button class="cta" data-act="triviaAgain">' + T('Another round') + '</button>' +
+          '<button class="cta ghost" data-act="toLobby">' + T('Back to the games') + '</button>'
+        : '<p class="start-hint">' + T('The host picks what is next') + '</p>');
+  }
+
+  function triviaScreen() {
+    const tv = state.trivia;
+    let body = '';
+    let who = [];
+    if (tv.step === 'question') body = triviaQuestion(tv);
+    else if (tv.step === 'reveal') body = triviaReveal(tv);
+    else if (tv.step === 'board') body = triviaBoard(tv);
+    else { body = triviaOver(tv); who = tv.board.slice(0, 1).map((b) => b.playerId); }
+    const left = secondsLeft(tv.endsAt || 0);
+    const extra = tv.step === 'question'
+      ? '<span class="tq-clock' + (left <= 5 ? ' low' : '') + '">' + left + '</span>' + muteButton()
+      : tv.step === 'board' ? '<span class="round-pill">' + tv.index + ' / ' + tv.count + '</span>' : muteButton();
+    const head = gameBand('trivia', T('Trivia'), who, extra);
+    const card = (tv.step === 'question' || tv.step === 'reveal') ? triviaQuestionCard(tv) : '';
+    return gameScreen('', head, card + body);
+  }
+
   // ---------- render ----------
 
   function screenHtml() {
@@ -1751,6 +2003,7 @@
     if (stage === 'hearts' && state.hearts) return heartsScreen();
     if (stage === 'whoami' && state.whoami) return whoamiScreen();
     if (stage === 'likely' && state.likely) return likelyScreen();
+    if (stage === 'trivia' && state.trivia) return triviaScreen();
     if (ui.teamsOpen && state.me.isHost && state.room.game === 'charades') return teamsScreen();
     return lobbyScreen();
   }
@@ -2019,6 +2272,19 @@
     likelyRounds(el) { send('setLikelyRounds', { rounds: Number(el.dataset.rounds) }); },
     likelySeconds(el) { send('setLikelySeconds', { seconds: Number(el.dataset.seconds) }); },
     likelyCat(el) { send('setLikelyCat', { cat: el.dataset.cat }); },
+    triviaCount(el) { send('setTriviaCount', { count: Number(el.dataset.count) }); },
+    triviaSeconds(el) { send('setTriviaSeconds', { seconds: Number(el.dataset.seconds) }); },
+    triviaCat(el) { send('toggleTriviaCat', { cat: el.dataset.cat }); },
+    triviaNoRepeat() { send('setTriviaNoRepeat', { on: !state.room.settings.triviaNoRepeat }); },
+    triviaShowWho() { send('setTriviaShowWho', { on: !state.room.settings.triviaShowWho }); },
+    triviaAnswer(el) {
+      if (!state.trivia || state.trivia.myPick !== null) return;
+      send('triviaAnswer', { pick: Number(el.dataset.pick) });
+    },
+    triviaReveal() { send('triviaReveal'); },
+    triviaNext() { send('triviaNext'); },
+    triviaSkip() { send('triviaSkip'); },
+    triviaAgain() { send('triviaAgain'); },
     likelySelf() { send('setLikelySelf', { on: !state.room.settings.likelySelf }); },
     likelyVoters() { send('setLikelyVoters', { on: !state.room.settings.likelyVoters }); },
     likelyVote(el) { send('likelyVote', { playerId: el.dataset.id }); },
@@ -2400,6 +2666,18 @@
       if (s > 0 && s <= 5 && lastSecond !== key) {
         lastSecond = key;
         Sound.play('tick');
+      }
+    }
+    const tv = state.trivia;
+    if (tv && tv.endsAt && tv.step !== 'over') {
+      active = true; // the draining bar and the countdown both need redrawing
+      if (tv.step === 'question') {
+        const s = secondsLeft(tv.endsAt);
+        const key = 'tv' + s;
+        if (s > 0 && s <= 5 && lastSecond !== key) {
+          lastSecond = key;
+          Sound.play('tick');
+        }
       }
     }
     if (active) render();

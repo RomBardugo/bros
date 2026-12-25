@@ -6,7 +6,7 @@ Notes for Claude (and anyone else) working on **BrozGamez** (called Bros until 2
 
 - **Live:** https://bros-tyel.onrender.com (Render free plan, one instance). https://brozgamez.onrender.com is a second service, kept for the owner to switch to later; it has its own rooms and is not kept up to date. Deploy to the live one.
 - **Deploys are manual.** Pushing to `main` does NOT deploy by itself, because the Render service was created from the public repo URL and has no GitHub webhook. After a push, the owner opens Render and runs **Manual Deploy → Deploy latest commit**. So treat a push to `main` as "going live" and only push there when the owner approves.
-- **On `main`:** the coral/cream design with 21 player characters, all five games, the yellow "?" how-to-play popup, English and Hebrew, the latest Imposter changes (see below), and **Most Likely To**, the fifth game. The owner still has to run Manual Deploy in Render for it to be live.
+- **On `main`:** the coral/cream design with 21 player characters, all six games (including **Trivia**), the yellow "?" how-to-play popup, English and Hebrew, the latest Imposter changes (see below), **Most Likely To**, and **Trivia** with its 330-question bank. The owner still has to run Manual Deploy in Render for it to be live.
 - **Removed:** a sixth game, **The Race**, was built and taken out on 2026-12-24 because the owner didn't find it fun. Don't bring it back. The mockups in `mockups/` still show it.
 - **Open items:**
   - A *Scores* screen exists in the design (points per player across the night). The app has no scoring for it yet, so the owner needs to decide the rules first.
@@ -24,7 +24,8 @@ Plain Node.js (18+) with **no dependencies** and no build step. The layout is fl
 | `app.js` | The whole client in one file. Screens are HTML strings, applied by a small DOM morph patcher. Clicks go through `data-act="name"` → `actions[name]`, and inputs bind with `data-model`. `GAMES` and `RULES` (the "?" popup steps) live here. |
 | `i18n.js` | Hebrew strings keyed by the English text (`I18N.HE`), plus `PATTERNS` for translating server error messages. |
 | `words.js` | Word pools as `[English, Hebrew]` pairs: `WORD_BANK` (Imposter, about 280 words in 14 categories) and `CHARADES_WORDS` (about 200). Duplicates in `CHARADES_WORDS` are removed when the file loads. |
-| `questions.js` | Most Likely To: 130 questions as `[English, Hebrew]` pairs in four categories (Friends, Family, Awkward, Grown-up). Server-side only, like `words.js`. Each gets a stable `id` so a room never repeats one. |
+| `questions.js` | Most Likely To: 155 questions as `[English, Hebrew]` pairs in five categories (Friends, Family, Awkward, Grown-up, 18+). Server-side only, like `words.js`. Each gets a stable `id` so a room never repeats one. |
+| `trivia-questions.js` | Trivia: 330 questions in 11 categories, each `[English, Hebrew, 4 answers, the same 4 in Hebrew, index of the right one]`. Server-side only. Each gets a stable `id`, and the file refuses to load if a row has the wrong number of answers or a right answer out of range. |
 | `analytics.js` | Counts what the room does, rolled up per day in memory. Takes events from `rooms.js` through the `onEvent` hook. Holds no list of events, so memory stays flat however long the server runs. |
 | `stats-page.js` | Builds the `/stats` page: plain server-rendered HTML, no scripts and no fonts, so it opens on a phone on bad wifi. |
 | `characters.js` | The 21 characters (id, name, colors). Shared by the server and the client (UMD). The art is in `characters/*.svg`. |
@@ -78,6 +79,27 @@ Rooms live in memory, so run **one instance**. A restart closes every open room.
   - Used question ids live on the room (`room.usedQuestionIds`), like `usedWordKeys`, so a rematch in the same room does not repeat questions.
   - A title the whole room ties for goes to nobody; "the loyal one" also needs at least 2 votes for the same bro.
   - The host can skip a question, type their own, reveal early or end the night.
+  - **18+ is opt-in.** "Mixed" means every category *except* 18+; the host has to pick
+    it by name. Same rule, same red badge, as Trivia.
+- **Trivia** (id `trivia`): needs 2 bros.
+  - **The server owns the clock.** A phone sends only the answer it tapped; the time is
+    taken from the server's clock when the answer lands, so a slow phone is not punished
+    and a doctored one cannot claim it answered in 0.1s.
+  - **1,000 a question:** `TRIVIA_RIGHT_POINTS` (500) for being right, plus up to
+    `TRIVIA_SPEED_POINTS` (500) scaled by the clock left. Wrong scores nothing however
+    fast, so being right always beats being quick.
+  - The four answers are **shuffled per question**, so the right one is not always in
+    the same corner.
+  - `view()` sends no `right`, no `picks` and no `quickest` until the step is `reveal`.
+    During the question a phone learns only *how many* are in, never who picked what.
+  - Steps run `question` → `reveal` (7s) → `board` (4s) → next, and the host can cut any
+    of them short. A skipped question does not cost a round.
+  - **No repeats:** `room.usedTriviaIds` remembers the night, and `trivia.asked`
+    remembers the round. The night's memory can run dry and reset mid-round; the
+    round's cannot, so one round never repeats itself.
+  - 18+ is opt-in, as above. With no category picked the pool is everything except 18+.
+  - Three prizes come off the night's own numbers, and each is only given if somebody
+    actually fits it.
 
 ## Staying connected
 
@@ -158,10 +180,10 @@ npm start            # http://localhost:3000
 PORT=3123 npm start
 ```
 
-`node test-likely.js` (35 checks), `node test-charades.js` (9) and
-`node test-analytics.js` (25) check those rules against `rooms.js` with a faked clock,
-so a whole night runs in milliseconds. No dependencies, no runner. The other three
-games have no automated tests.
+`node test-likely.js` (35 checks), `node test-trivia.js` (38), `node test-charades.js`
+(9) and `node test-analytics.js` (25) check those rules against `rooms.js` with a faked
+clock, so a whole night runs in milliseconds. No dependencies, no runner. The other
+three games have no automated tests.
 
 `test-analytics.js` is the one to run after touching `rooms.js` lifecycle code: it
 covers the counting, that an abandoned room still reports its minutes against the right
