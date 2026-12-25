@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bros — screens for Trivia</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Grandstander:wght@700;800;900&family=Rubik:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/mockups/trivia.css">
+<style>
+  body { background: #E6D9CB; }
+  .page { max-width: 1320px; margin: 0 auto; padding: 34px 24px 60px; }
+  .page > h1 { font-family: var(--display); font-weight: 800; font-size: 34px; margin: 0 0 6px; }
+  .page > p { max-width: 720px; margin: 0 0 28px; font-weight: 500; color: #51413C; line-height: 1.5; }
+  #sheet { display: flex; flex-wrap: wrap; gap: 34px 26px; }
+  .shot { margin: 0; width: 390px; }
+  .shot figcaption { margin-bottom: 10px; min-height: 52px; }
+  .shot figcaption b { display: block; font-size: 16px; font-weight: 700; }
+  .shot figcaption span { display: block; font-size: 13.5px; color: #51413C; line-height: 1.4; }
+  .phone { width: 390px; height: 844px; overflow: hidden; border-radius: 34px; background: var(--cream); box-shadow: 0 10px 0 rgba(46,33,30,.18); }
+  .phone .screen { max-width: none; min-height: 844px; height: 844px; }
+  .shot.tall .phone, .shot.tall .phone .screen { height: 1180px; min-height: 1180px; }
+  /* the mockup is a still picture: hold the animations on their last frame */
+  .phone * { animation-iteration-count: 1 !important; animation-fill-mode: both !important; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>Trivia — screens for approval</h1>
+  <p>Every screen is built from the live stylesheet and the real character pictures, at iPhone size (390&nbsp;&times;&nbsp;844). Anything new is in <code>mockups/trivia.css</code>, ready to move into <code>styles.css</code> once you approve. Text here is English only; each line gets its Hebrew in <code>i18n.js</code> when we build.</p>
+  <div id="sheet"></div>
+</div>
+<script src="/mockups/live-art.js"></script>
+<script src="/mockups/trivia.js"></script>
+</body>
+</html>
