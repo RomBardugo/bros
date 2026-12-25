@@ -4,7 +4,7 @@ Notes for Claude (and anyone else) working on **BrozGamez** (called Bros until 2
 
 ## Status (2026-12-24)
 
-- **Live:** https://brozgamez.onrender.com (Render free plan, one instance). The older https://bros-tyel.onrender.com is a separate service with its own rooms.
+- **Live:** https://bros-tyel.onrender.com (Render free plan, one instance). https://brozgamez.onrender.com is a second service, kept for the owner to switch to later; it has its own rooms and is not kept up to date. Deploy to the live one.
 - **Deploys are manual.** Pushing to `main` does NOT deploy by itself, because the Render service was created from the public repo URL and has no GitHub webhook. After a push, the owner opens Render and runs **Manual Deploy → Deploy latest commit**. So treat a push to `main` as "going live" and only push there when the owner approves.
 - **On `main`:** the coral/cream design with 21 player characters, all five games, the yellow "?" how-to-play popup, English and Hebrew, the latest Imposter changes (see below), and **Most Likely To**, the fifth game. The owner still has to run Manual Deploy in Render for it to be live.
 - **Removed:** a sixth game, **The Race**, was built and taken out on 2026-12-24 because the owner didn't find it fun. Don't bring it back. The mockups in `mockups/` still show it.
@@ -56,6 +56,13 @@ Rooms live in memory, so run **one instance**. A restart closes every open room.
   - Skip = −1 point, and the skipped word goes back in the hat.
   - The host builds the teams.
   - With fewer than 4 players, a team can have 1 bro, so 2 people can play.
+  - **Nobody is capped on words.** `WORDS_PER_PLAYER` (5) is only what the hat is
+    stocked to and the number the lobby nudges towards; `WORDS_HARD_CAP` (200) is a
+    guard against a runaway client, not a rule of the game.
+  - **The hat tops itself up.** `topUpWords` keeps `HAT_FLOOR` (6) playable words in
+    front of the team whose turn it is, pulling from `CHARADES_WORDS` and, once that
+    is exhausted, letting made-up words come round again. Words a bro wrote are never
+    recycled. So the game ends when the host ends it, not when the hat empties.
 - **3 of Hearts:**
   - Decks are one card per player or the full 52, with a messy or an ordered layout.
   - On the messy pile, only the current player can drag cards, and the drags show on every phone.
@@ -70,6 +77,34 @@ Rooms live in memory, so run **one instance**. A restart closes every open room.
   - A title the whole room ties for goes to nobody; "the loyal one" also needs at least 2 votes for the same bro.
   - The host can skip a question, type their own, reveal early or end the night.
 
+## Staying connected
+
+Phones hold one Server-Sent Events stream each, and **that stream is the weak point**:
+a phone that is backgrounded (locked, or someone opening WhatsApp mid-round) can have
+it killed with **no error event ever firing**, so `readyState` still reads open while
+nothing is arriving. Before this was handled, such a phone sat on the reveal for ever
+and never saw the next question. Four things keep it honest, and a change to any of
+them should keep the others working:
+
+- The server sends a **named `ping` event** every 20 seconds, not a bare `: ping`
+  comment. A comment keeps the socket warm but fires nothing in the browser, so the
+  page could not tell a live stream from a dead one.
+- `watchdog()` in `app.js` reconnects after **45 seconds of silence**, checked every 10.
+- `visibilitychange` and `pageshow` (back/forward cache) re-sync the moment the app
+  comes back to the front. `store.connect` broadcasts, so reconnecting fetches state.
+- `POST /actions` **returns the caller's own fresh view**, and `send()` applies it. The
+  bro who pressed sees the result without waiting for the broadcast to come round,
+  and a tap still registers on screen even while the stream is down.
+
+`applyState` ignores a state older than the one on screen, since an action reply can
+overtake a broadcast. An action refused because the room has already moved on
+(`Not now`, 409) re-syncs quietly instead of showing the player an error.
+
+**Nothing on a game clock may crash the process.** Rooms live in memory, so a crash does
+not restart one room, it closes every room in the building mid-game. `setTimer` catches
+and reports through `onError`, `broadcast` and each phone's `view()` are wrapped, and
+`server.js` keeps last-resort `uncaughtException` / `unhandledRejection` guards.
+
 ## Run and test locally
 
 ```bash
@@ -77,8 +112,9 @@ npm start            # http://localhost:3000
 PORT=3123 npm start
 ```
 
-`node test-likely.js` checks the Most Likely To rules against `rooms.js` with a faked
-clock (35 checks, no dependencies, no runner). Nothing else has automated tests.
+`node test-likely.js` (35 checks) and `node test-charades.js` (9 checks) check those
+two games' rules against `rooms.js` with a faked clock, so a whole night runs in
+milliseconds. No dependencies, no runner. The other three games have no automated tests.
 
 For everything else, drive several phone-sized browser pages against a local server with
 Playwright: create a room, have 3 more pages join, then play each game in English and

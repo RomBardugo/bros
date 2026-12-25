@@ -4,7 +4,7 @@ Live party games for a group. Everyone plays from their own phone: the host crea
 
 Games:
 - **Imposter**: everyone gets the same secret word except the imposter(s), who only get a category hint. Hold the card to peek, talk it out in speaking order (15 seconds per bro still in, so the clock shrinks as bros get voted out), then vote on the phones: tap a bro and everyone sees who voted for who; switch by tapping someone else. An imposter who gets away gets one shot at typing the word: right wins it, wrong hands the win to the crew. No sound, so no phone gives the imposter away.
-- **Charades**: players drop words in the hat, the host sets the teams and picks who acts. The actor and the host see the word; the host taps Got it (+1) or Skip (−1). Skipped words go back in the hat. Game sounds included, with a mute button.
+- **Charades**: players drop as many words in the hat as they like, the host sets the teams and picks who acts. The actor and the host see the word; the host taps Got it (+1) or Skip (−1). Skipped words go back in the hat, and the hat tops itself up as you work through it, so the game lasts as long as you want it to. Game sounds included, with a mute button.
 - **3 of Hearts**: a deck of face-down cards. Players take turns flipping one; whoever flips the 3 of hearts wins. The host picks the deck: one card per player (someone wins in a single round) or the full 52. On the messy pile, the bro whose turn it is can drag cards around and every phone watches them move; nobody else can touch the cards. Wins are tallied for the night.
 - **Guess Who**: everyone adds people to a pool (a name, a photo, or both). Each player is given a different person from the pool, never one they added. Every phone shows everyone else's person but hides your own. The guessing happens out loud; tap "I guessed it!" to see yours. The host can reveal everyone or deal a new round.
 - **Most Likely To**: a question comes up — *who's most likely to show up late to their own wedding?* — and everyone votes for a bro in secret. Nobody sees a pick until the clock runs out, or until everyone is in, whichever comes first; most votes wins the title, and a tie gives it to everyone tied. The host sets the rounds (5–20), the question pack (Friends, Family, Awkward, Grown-up or Mixed), the time to vote (10/15/30s) and two switches: whether you can vote for yourself and whether names show under each bro at the reveal. The host can skip a question or type their own. After the last round, four titles go out from the whole night's votes: Pick of the night, The invisible one, The loyal one and The odd one out — a title the whole room ties for goes to nobody. Needs 2 bros. With exactly 2, voting for yourself is always on, the reveal says whether you two agree, and the end screen shows how many rounds you agreed on. The 130 questions live in `questions.js`, in four categories, and never repeat in a room until the pack runs dry.
@@ -73,7 +73,7 @@ test/
 
 ## Limits and next steps
 
-- 12 players per room; 5 Charades words and 5 Guess Who people per player; 1–3 imposters; 2–4 teams.
+- 12 players per room; as many Charades words as you like (five each is the nudge) and 5 Guess Who people per player; 1–3 imposters; 2–4 teams.
 - Rooms are in memory and close after 6 hours with nobody connected.
 - Fonts load from Google Fonts. Self-host them if you want the app to work fully offline.
 - Ideas: renaming teams, more word packs, and persisting rooms in Redis so you can run more than one server.
