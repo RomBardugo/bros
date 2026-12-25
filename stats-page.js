@@ -4,7 +4,7 @@
 // it has to open on a phone at a party over bad wifi.
 const GAME_NAMES = {
   imposter: 'Imposter', charades: 'Charades', hearts: '3 of Hearts', whoami: 'Guess Who',
-  likely: 'Most Likely To', race: 'The Race', trivia: 'Trivia', other: 'Other',
+  likely: 'Most Likely To', other: 'Other',
 };
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

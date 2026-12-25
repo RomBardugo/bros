@@ -12,7 +12,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const KEEP_DAYS = 400;          // a bit over a year of daily rows
 const MAX_IDS_PER_DAY = 5000;   // a party app: this is far more than a real day
 const SHORT_SECONDS = 60;       // under this, the game was opened and dropped, not played
-const GAME_IDS = ['imposter', 'charades', 'hearts', 'whoami', 'likely', 'race', 'trivia'];
+// Taken from rooms.js rather than written out again: a list that drifts from the real
+// games files play under the wrong name, or silently as 'other'.
+const { GAMES } = require('./rooms.js');
+const GAME_IDS = GAMES;
 
 function dayKey(ms) {
   return new Date(ms).toISOString().slice(0, 10);

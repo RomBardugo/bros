@@ -77,27 +77,27 @@ act('Rom', 'toLobby');
 ok('going back again changes nothing', JSON.stringify(analytics.summary().games) === JSON.stringify(before.games));
 
 // ---------- a room nobody closed still gets its minutes ----------
-act('Rom', 'setGame', { game: 'race' });
+act('Rom', 'setGame', { game: 'charades' });
 act('Rom', 'start');
 run(4 * 60 * 1000);
-ok('a running game has no minutes yet', game(analytics.summary(), 'race').starts === 1 && game(analytics.summary(), 'race').minutes === 0);
+ok('a running game has no minutes yet', game(analytics.summary(), 'charades').starts === 1 && game(analytics.summary(), 'charades').minutes === 0);
 for (const n of ['Rom', 'Danny', 'Maya']) store.disconnect(room.code, p[n].id);
 const nightOf = new Date(t).toISOString().slice(0, 10);
 run(45 * 60 * 1000);
 store.sweep();
-ok('a room is not swept the same hour', game(analytics.summary(), 'race').minutes === 0);
+ok('a room is not swept the same hour', game(analytics.summary(), 'charades').minutes === 0);
 run(7 * 60 * 60 * 1000); // rooms idle out after six hours
 store.sweep();
 s = analytics.summary();
-const raceMin = game(s, 'race').minutes;
+const playedMin = game(s, 'charades').minutes;
 // The room sat dead for nearly eight hours before it was swept. None of that is play.
-ok('the swept room handed over its minutes', raceMin >= 4 && raceMin <= 15, raceMin);
-ok('the dead hours before the sweep are not billed', raceMin < 60, raceMin);
-ok('and it was not double counted', game(s, 'race').played === 1, game(s, 'race').played);
+ok('the swept room handed over its minutes', playedMin >= 4 && playedMin <= 15, playedMin);
+ok('the dead hours before the sweep are not billed', playedMin < 60, playedMin);
+ok('and it was not double counted', game(s, 'charades').played === 1, game(s, 'charades').played);
 // Six hours after an evening game is the next morning. Those minutes are the evening's.
 ok('the minutes land on the night it was played',
-  game(analytics.summary(nightOf, nightOf), 'race').minutes === raceMin,
-  game(analytics.summary(nightOf, nightOf), 'race').minutes);
+  game(analytics.summary(nightOf, nightOf), 'charades').minutes === playedMin,
+  game(analytics.summary(nightOf, nightOf), 'charades').minutes);
 
 // ---------- days are kept apart ----------
 const day1 = t;
