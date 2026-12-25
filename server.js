@@ -3,7 +3,10 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { createStore, GameError } = require('./rooms');
+const { createAnalytics, dayKey, DAY_MS } = require('./analytics');
+const { statsPage } = require('./stats-page');
 
 // Works both in this repo layout (server/ + public/) and in a flat deploy copy.
 const PUBLIC_DIR = [path.join(__dirname, 'public'), path.join(__dirname, '..', 'public')].find((d) => fs.existsSync(d)) || __dirname;
@@ -21,11 +24,29 @@ const TYPES = {
   '.webmanifest': 'application/manifest+json',
 };
 
+// The stats page is off unless STATS_KEY is set, so a fresh deploy never serves the
+// numbers to whoever guesses the path. Without a key it still opens from the machine
+// the server runs on, which is how it is read in development.
+const STATS_KEY = process.env.STATS_KEY || '';
+function statsAllowed(req, url) {
+  if (STATS_KEY) {
+    const given = Buffer.from(String(url.searchParams.get('key') || ''));
+    const want = Buffer.from(STATS_KEY);
+    // Same length first: timingSafeEqual throws on a mismatch.
+    return given.length === want.length && crypto.timingSafeEqual(given, want);
+  }
+  const ip = req.socket.remoteAddress || '';
+  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+}
+
 function createServer() {
   const streams = new Map(); // code -> Set<{ res, playerId }>
   const pending = new Set();
 
+  const analytics = createAnalytics();
+
   const store = createStore({
+    onEvent(event, data) { analytics.track(event, data); },
     onChange(code) {
       if (pending.has(code)) return;
       pending.add(code);
@@ -212,10 +233,44 @@ function createServer() {
     throw new GameError('Not found', 404);
   }
 
+  // One line from each phone when it opens the site. The body carries a random id the
+  // phone made up for itself and nothing else; we answer 204 and keep no request log.
+  function trackVisit(req, res, body) {
+    const aid = typeof body.aid === 'string' ? body.aid.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24) : '';
+    analytics.track('visit', { aid });
+    res.writeHead(204, { 'Cache-Control': 'no-store' });
+    res.end();
+  }
+
+  function serveStats(req, res, url, asJson) {
+    if (!statsAllowed(req, url)) {
+      // 404 rather than 403: no reason to confirm the page is there.
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      return res.end('Not found');
+    }
+    const days = Math.min(400, Math.max(1, Number(url.searchParams.get('days')) || 30));
+    const from = dayKey(Date.now() - (days - 1) * DAY_MS);
+    const sum = analytics.summary(from, null);
+    if (asJson) return json(res, 200, sum);
+    const note = STATS_KEY ? '' :
+      'Open to this machine only, because <b>STATS_KEY</b> is not set. Set it in Render to read this from a phone.';
+    const html = statsPage(sum, { days, key: url.searchParams.get('key') || '', note });
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Robots-Tag': 'noindex, nofollow',
+    });
+    res.end(req.method === 'HEAD' ? undefined : html);
+  }
+
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     try {
       if (url.pathname === '/healthz') return json(res, 200, { ok: true });
+      if (url.pathname === '/api/t' && req.method === 'POST') return trackVisit(req, res, await readBody(req));
+      if (url.pathname === '/stats') return serveStats(req, res, url, false);
+      if (url.pathname === '/stats.json') return serveStats(req, res, url, true);
       if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         res.writeHead(405);
@@ -232,20 +287,34 @@ function createServer() {
 
   const sweeper = setInterval(() => store.sweep(), 10 * 60 * 1000);
   sweeper.unref();
-  server.on('close', () => clearInterval(sweeper));
+  // A free instance loses its memory every time it sleeps, so the day's numbers go to
+  // the log too. The log outlives the instance, so a night is recoverable from it.
+  const flusher = setInterval(() => analytics.flush(), 5 * 60 * 1000);
+  flusher.unref();
+  server.on('close', () => { clearInterval(sweeper); clearInterval(flusher); analytics.flush(); });
 
-  return { server, store };
+  return { server, store, analytics };
 }
 
 if (require.main === module) {
   const port = Number(process.env.PORT) || 3000;
-  const { server } = createServer();
+  const { server, analytics } = createServer();
   server.listen(port, () => console.log(`Bros is live on http://localhost:${port}`));
   // Rooms live in memory, so a crash does not restart one room, it closes every room
   // in the building mid-game. The named guards above should catch everything; this is
   // what stands between a bug nobody predicted and everybody's night ending at once.
+  // They log and carry on rather than exit, so one unlucky request cannot end a party.
   process.on('uncaughtException', (err) => console.error('[uncaught] ' + ((err && err.stack) || err)));
   process.on('unhandledRejection', (err) => console.error('[unhandled] ' + ((err && err.stack) || err)));
+  // Render sends SIGTERM before it puts a free instance to sleep. This is the last
+  // chance to write the day's numbers somewhere that outlives the instance.
+  for (const sig of ['SIGTERM', 'SIGINT']) {
+    process.on(sig, () => {
+      analytics.flush();
+      server.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 2000).unref();
+    });
+  }
 }
 
 module.exports = { createServer };

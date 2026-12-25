@@ -25,6 +25,8 @@ Plain Node.js (18+) with **no dependencies** and no build step. The layout is fl
 | `i18n.js` | Hebrew strings keyed by the English text (`I18N.HE`), plus `PATTERNS` for translating server error messages. |
 | `words.js` | Word pools as `[English, Hebrew]` pairs: `WORD_BANK` (Imposter, about 280 words in 14 categories) and `CHARADES_WORDS` (about 200). Duplicates in `CHARADES_WORDS` are removed when the file loads. |
 | `questions.js` | Most Likely To: 130 questions as `[English, Hebrew]` pairs in four categories (Friends, Family, Awkward, Grown-up). Server-side only, like `words.js`. Each gets a stable `id` so a room never repeats one. |
+| `analytics.js` | Counts what the room does, rolled up per day in memory. Takes events from `rooms.js` through the `onEvent` hook. Holds no list of events, so memory stays flat however long the server runs. |
+| `stats-page.js` | Builds the `/stats` page: plain server-rendered HTML, no scripts and no fonts, so it opens on a phone on bad wifi. |
 | `characters.js` | The 21 characters (id, name, colors). Shared by the server and the client (UMD). The art is in `characters/*.svg`. |
 | `art/` | Game card art. |
 | `styles.css` | All styles. The new-design blocks are at the end of the file. |
@@ -105,6 +107,50 @@ not restart one room, it closes every room in the building mid-game. `setTimer` 
 and reports through `onError`, `broadcast` and each phone's `view()` are wrapped, and
 `server.js` keeps last-resort `uncaughtException` / `unhandledRejection` guards.
 
+## Telemetry
+
+`/stats` answers three questions: how many came by, which game the room actually
+wants, and how long it was played.
+
+- **What is recorded.** Page opens and a per-day count of distinct phones; rooms made;
+  bros joined; per game, starts, rematches, minutes, bro-minutes and average players.
+- **What is never recorded.** No names, no room codes, no IP addresses, no words,
+  questions or answers, and no per-event log. Only daily totals exist.
+- **The phone id** is a random string the phone makes for itself and keeps in
+  `localStorage` under `bros.aid`. It is only ever counted. Clearing site data throws
+  it away. In private mode the visit still counts, just not as a unique one.
+- **"Most liked" is bro-minutes** — minutes played times how many were playing — with
+  **rematches** next to it, because a room starting the same game twice in a row is the
+  clearest "that was good" the app can see without asking anybody.
+- **Honest limits.** The app cannot tell "played to the end" from "walked away" without
+  knowing every game's last screen, so it does not claim to: it reports a game dropped
+  inside a minute as `Dropped` and leaves it there. A visitor is counted once *a day*,
+  so a month's "visitors" is the sum of its nights, not distinct people.
+- **A game is only counted when it ends**, so an abandoned room reports its minutes
+  when it is swept, up to six hours later. Those minutes are filed against the night
+  the game *started*, and the idle time before the sweep is not billed as play
+  (`endPlay(room, endedAt)` takes the end from `room.touchedAt`).
+
+### Seeing it
+
+`/stats` needs `?key=` matching the **`STATS_KEY`** environment variable, set in
+Render. With no key set, the page opens only from the machine the server runs on, so a
+fresh deploy never serves the numbers to whoever guesses the path. A wrong key gets a
+404, not a 403. `/stats.json?key=...` returns the same numbers as JSON.
+
+### The free-plan catch
+
+**Everything above lives in memory, and a free Render instance wipes its memory every
+time it sleeps** — 15 minutes after the last visitor. So `/stats` only shows what has
+happened since the instance last woke, which in practice means tonight.
+
+The mitigation is the server log, which outlives the instance: the day's totals are
+written as a `[stats] {...}` line every five minutes and again on `SIGTERM`, which is
+what Render sends before it sleeps one. Those lines are in Render's log viewer and can
+be read back. For history that survives properly, the numbers need to go somewhere
+outside the instance — `createAnalytics({ sink })` takes a `(day, row)` callback for
+exactly that, and `load(rows)` puts them back at boot.
+
 ## Run and test locally
 
 ```bash
@@ -112,9 +158,15 @@ npm start            # http://localhost:3000
 PORT=3123 npm start
 ```
 
-`node test-likely.js` (35 checks) and `node test-charades.js` (9 checks) check those
-two games' rules against `rooms.js` with a faked clock, so a whole night runs in
-milliseconds. No dependencies, no runner. The other three games have no automated tests.
+`node test-likely.js` (35 checks), `node test-charades.js` (9) and
+`node test-analytics.js` (25) check those rules against `rooms.js` with a faked clock,
+so a whole night runs in milliseconds. No dependencies, no runner. The other three
+games have no automated tests.
+
+`test-analytics.js` is the one to run after touching `rooms.js` lifecycle code: it
+covers the counting, that an abandoned room still reports its minutes against the right
+night, that going back twice does not count a game twice, and that no name or room code
+reaches the store.
 
 For everything else, drive several phone-sized browser pages against a local server with
 Playwright: create a room, have 3 more pages join, then play each game in English and

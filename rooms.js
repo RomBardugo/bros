@@ -78,6 +78,9 @@ function createStore(opts = {}) {
   const onError = opts.onError || ((err, where) => {
     try { console.error('[timer] ' + JSON.stringify(where) + ' ' + ((err && err.stack) || err)); } catch (e) { /* nothing left to do */ }
   });
+  // Counting hook. Called with a name and plain numbers only, never a name, a room
+  // code or anything a player typed. Left out, nothing is counted.
+  const onEvent = opts.onEvent || (() => {});
 
   const rooms = new Map();
   const tokens = new Map(); // token -> { code, playerId }
@@ -184,6 +187,7 @@ function createStore(opts = {}) {
       imposterScore: { crew: 0, imposters: 0 },
       usedWordKeys: new Set(),
       usedQuestionIds: new Set(),
+      playStart: null, playGame: null, playPlayers: 0, lastGame: null,
       charades: null,
       hearts: null,
       heartsWins: {},
@@ -201,12 +205,14 @@ function createStore(opts = {}) {
       throw err;
     }
     room.hostId = player.id;
+    onEvent('room_created', { lang: room.settings.lang });
     return { room, player };
   }
 
   function joinRoom(code, name, vibe, character) {
     const room = getRoom(code);
     const player = addPlayer(room, name, vibe, character);
+    onEvent('joined', { players: room.players.length });
     touch(room);
     onChange(room.code);
     return { room, player };
@@ -266,6 +272,8 @@ function createStore(opts = {}) {
   }
 
   function deleteRoom(room) {
+    endPlay(room, room.touchedAt);
+    onEvent('room_closed', {});
     stopAllTimers(room);
     for (const p of room.players) tokens.delete(p.token);
     rooms.delete(room.code);
@@ -775,7 +783,29 @@ function createStore(opts = {}) {
     return e ? { id: e.id, name: e.name, hasImage: !!e.image } : null;
   }
 
+  // Close the books on whatever was running, wherever the game ended: the host going
+  // back, the last bro leaving, or the room being swept. Called more than once for one
+  // game it counts once, because playStart is cleared here.
+  // endedAt is when play actually stopped. For a room the host closed that is now;
+  // for one nobody closed it is the last thing the room did, because a room is only
+  // swept six hours later and that idle time was not play.
+  function endPlay(room, endedAt) {
+    if (!room.playStart) return;
+    const stop = Math.max(room.playStart, Math.min(endedAt === undefined ? now() : endedAt, now()));
+    onEvent('game_ended', {
+      game: room.playGame,
+      players: room.playPlayers,
+      seconds: Math.round((stop - room.playStart) / 1000),
+      // Against the night it was played, not the moment we noticed it was over. A
+      // room nobody closed is only swept six hours later, which is the next morning
+      // for an evening game, and those minutes belong to the evening.
+      at: room.playStart,
+    });
+    room.playStart = null;
+  }
+
   function backToLobby(room) {
+    endPlay(room);
     stopAllTimers(room);
     room.stage = 'lobby';
     room.imposter = null;
@@ -1102,6 +1132,16 @@ function createStore(opts = {}) {
     } },
     start: { host: true, fn(room) {
       if (room.stage !== 'lobby') throw new GameError('A game is already running');
+      onEvent('game_started', {
+        game: room.game,
+        players: room.players.length,
+        // The same game twice in one room is the clearest "that was good" we can read.
+        rematch: room.lastGame === room.game,
+      });
+      room.lastGame = room.game;
+      room.playGame = room.game;
+      room.playPlayers = room.players.length;
+      room.playStart = now();
       if (room.game === 'imposter') newImposterRound(room);
       else if (room.game === 'charades') startCharades(room);
       else if (room.game === 'hearts') startHearts(room);

@@ -2415,6 +2415,28 @@
     }
   } catch (e) { /* ignore */ }
 
+  // Tell the server this phone opened the site, so "how many bros came by" can be
+  // answered. The id is random, made here, and means nothing anywhere else: no name,
+  // no room, nothing typed. Clearing site data throws it away and a new one is made.
+  function ping() {
+    let aid = '';
+    try {
+      aid = localStorage.getItem('bros.aid') || '';
+      if (!/^[A-Za-z0-9_-]{8,24}$/.test(aid)) {
+        aid = Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6);
+        localStorage.setItem('bros.aid', aid);
+      }
+    } catch (e) { aid = ''; } // private mode: it still counts as a visit, just not a unique one
+    try {
+      fetch('/api/t', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ aid }),
+        keepalive: true,
+      }).catch(() => {});
+    } catch (e) { /* counting must never break the app */ }
+  }
+
   const link = location.pathname.match(/^\/r\/([0-9]{4})\/?$/);
   if (link) {
     const code = link[1].toUpperCase();
@@ -2428,6 +2450,7 @@
   }
   applyLang();
   render();
+  ping();
   if (link && !session) {
     ui.screen = 'join';
     render();

@@ -28,6 +28,18 @@ To play on phones on the same Wi-Fi, open `http://<your-computer's-IP>:3000` on 
 
 ## Deploy
 
+### What the site counts
+
+The server keeps a per-day tally so the owner can see how many people came by, which
+game gets played most, and for how long. It records page opens, rooms made, bros
+joined, and per game the starts, minutes and average players.
+
+It does **not** record names, room codes, IP addresses, or anything typed or guessed in
+a game, and it keeps no event log — only daily totals. Each phone makes up a random id
+for itself, kept in `localStorage` as `bros.aid`, which is only ever counted; clearing
+site data throws it away. The numbers are at `/stats`, behind the `STATS_KEY`
+environment variable.
+
 **Render (free):** this repo includes `render.yaml`. Push it to GitHub, then open `https://render.com/deploy?repo=<your GitHub repo URL>` (or in Render: New → Blueprint → pick the repo) and click Apply. Render gives you a link like `https://bros-xxxx.onrender.com` to share. On the free plan the app sleeps after 15 minutes with nobody on it; the first visit after that takes about a minute to wake up, and any open rooms are gone.
 
 It's a single Node process, so any host that runs `npm start` works (Render, Railway, Fly.io, a small VPS). Keep in mind:
