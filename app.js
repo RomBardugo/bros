@@ -1829,8 +1829,10 @@
     const q = tv.question;
     if (!q) return '';
     return '<div class="tq-card"><span class="tq-cat">' +
-      T('Question {n} of {of}', { n: tv.index, of: tv.count }) + ' \u00b7 ' + esc(loc(q.category, q.categoryHe)) +
-      (q.adult ? ' <span class="tq-18">18+</span>' : '') + '</span>' +
+      T('Question {n} of {of}', { n: tv.index, of: tv.count }) +
+      // The 18+ category is called "18+", so the badge alone says it: printing the
+      // name as well read "18+ 18+".
+      (q.adult ? ' <span class="tq-18">18+</span>' : ' \u00b7 ' + esc(loc(q.category, q.categoryHe))) + '</span>' +
       '<b class="tq-text">' + esc(loc(q.text, q.textHe)) + '</b></div>';
   }
 
