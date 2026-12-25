@@ -171,7 +171,7 @@
     'e.g. Penguin': 'למשל: פינגווין',
     'Add word': 'הוספת מילה',
     'Only you can see your words.': 'רק אתה רואה את המילים שלך.',
-    'Up to 5 each. Your team never gets its own words. Not enough? We fill in the rest.': 'עד 5 לכל אחד. הקבוצה שלך אף פעם לא מקבלת את המילים שהיא הוסיפה. חסרות מילים? נשלים את השאר.',
+    'Five each is plenty, but put in as many as you like. Your team never gets its own words, and the hat tops itself up, so the game runs until you call it.': 'חמש לכל אחד זה מספיק, אבל תכניס כמה שבא לך. הקבוצה שלך אף פעם לא מקבלת את המילים שהיא הוסיפה, והכובע ממלא את עצמו — אז המשחק נמשך עד שתחליטו לעצור.',
     'Add people to guess': 'הוסף דמויות לניחוש',
     'Celebs, friends, characters. A name, a photo, or both. You’ll never get your own.': 'סלבס, חברים, דמויות. שם, תמונה או שניהם. אף פעם לא תקבל דמות שהוספת.',
     'Change photo': 'החלפת תמונה',
@@ -531,7 +531,7 @@
     'That bro left': 'הברו הזה יצא',
     'Words go in before the game starts': 'מוסיפים מילים לפני שהמשחק מתחיל',
     'Type a word first': 'קודם תקליד מילה',
-    'You already dropped 5 words': 'כבר זרקת 5 מילים',
+    'That is a lot of words. Start the game!': 'זה המון מילים. בואו נתחיל לשחק!',
     'You already added that one': 'כבר הוספת את זה',
     'Words are locked once the game starts': 'המילים ננעלות כשהמשחק מתחיל',
     'Add people before the game starts': 'מוסיפים דמויות לפני שהמשחק מתחיל',
@@ -636,7 +636,7 @@
   // Server messages with a number in them: [English pattern, Hebrew with $1].
   const PATTERNS = [
     [/^(.+) has it\. Pick another one!$/, '$1 כבר לקח אותה. בחר דמות אחרת!'],
-    [/^Add more people: you need at least (\d+)$/, 'הוסיפו עוד דמויות: צריך לפחות $1'],
+    [/^Add more people: you need at least (\d+)$/, 'הוסף עוד דמויות: צריך לפחות $1'],
     [/^Room code: ([A-Z]+)$/, 'קוד החדר: $1'],
   ];
 

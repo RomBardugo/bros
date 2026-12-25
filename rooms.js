@@ -13,7 +13,9 @@ const MAX_PERSON = 24;
 const MAX_NOTE = 80;
 const MAX_NOTES = 40;
 const NOTE_ANSWERS = ['yes', 'no', 'maybe'];
-const WORDS_PER_PLAYER = 5;
+const WORDS_PER_PLAYER = 5;     // what the hat is stocked to, not a limit on anyone
+const WORDS_HARD_CAP = 200;     // a runaway client guard, not a rule: nobody types 200
+const HAT_FLOOR = 6;            // keep this many playable words in front of each team
 const PEOPLE_PER_PLAYER = 5;
 const MAX_IMAGE_BYTES = 250 * 1024;
 const TALK_PER_PLAYER_MS = 15000; // talk time is 15 seconds for every bro still in
@@ -72,6 +74,10 @@ function createStore(opts = {}) {
   const schedule = opts.schedule || ((fn, ms) => setTimeout(fn, ms));
   const cancel = opts.cancel || ((handle) => clearTimeout(handle));
   const onChange = opts.onChange || (() => {});
+  // Where a crash inside a game clock is reported. It must never throw itself.
+  const onError = opts.onError || ((err, where) => {
+    try { console.error('[timer] ' + JSON.stringify(where) + ' ' + ((err && err.stack) || err)); } catch (e) { /* nothing left to do */ }
+  });
 
   const rooms = new Map();
   const tokens = new Map(); // token -> { code, playerId }
@@ -246,7 +252,14 @@ function createStore(opts = {}) {
     room.timers[name] = schedule(() => {
       delete room.timers[name];
       if (rooms.get(room.code) !== room) return;
-      fn();
+      // A game clock runs outside any request, so nothing is there to catch a throw:
+      // one bad round in one room used to take the process down and with it every
+      // other room in the building. The room that broke stops; the rest play on.
+      try {
+        fn();
+      } catch (err) {
+        onError(err, { room: room.code, timer: name });
+      }
       touch(room);
       onChange(room.code);
     }, ms);
@@ -522,6 +535,31 @@ function createStore(opts = {}) {
     return all;
   }
 
+  // Keep playable words in front of a team. The hat used to be stocked once at the
+  // start and the game ended when it emptied; now it refills, so a room plays for as
+  // long as it wants to. The written-in words are always preferred: made-up ones only
+  // ever top up what is short.
+  function topUpWords(room, team) {
+    const ch = room.charades;
+    if (!ch) return;
+    const t = team == null ? ch.teamTurn : team;
+    if (hat(room, t).length >= HAT_FLOOR) return;
+    const taken = new Set(ch.words.map((w) => w.text.toLowerCase()));
+    const extra = shuffle(CHARADES_WORDS.filter(([en, he]) => !taken.has(en.toLowerCase()) && !taken.has(String(he).toLowerCase())));
+    while (hat(room, t).length < HAT_FLOOR && extra.length) {
+      const [text, he] = extra.pop();
+      ch.words.push({ id: newId(), text, he, by: null });
+    }
+    // Pool exhausted: let the made-up words come round again rather than stop a game
+    // that people are still enjoying. Words a bro wrote are never recycled.
+    if (hat(room, t).length < HAT_FLOOR) {
+      for (const w of ch.words) {
+        if (w.by == null && ch.used.has(w.id)) ch.used.delete(w.id);
+        if (hat(room, t).length >= HAT_FLOOR) break;
+      }
+    }
+  }
+
   // Words this team may get: not used yet (guessed or skipped), and not written by anyone on it.
   function hat(room, team) {
     const ch = room.charades;
@@ -582,6 +620,7 @@ function createStore(opts = {}) {
 
   function drawWord(room) {
     const ch = room.charades;
+    topUpWords(room);
     const pool = hat(room);
     if (!pool.length) {
       endTurn(room);
@@ -1015,7 +1054,7 @@ function createStore(opts = {}) {
       if (room.stage !== 'lobby') throw new GameError('Words go in before the game starts');
       const text = cleanText(a.text, MAX_WORD);
       if (!text) throw new GameError('Type a word first');
-      if (me.words.length >= WORDS_PER_PLAYER) throw new GameError('You already dropped 5 words');
+      if (me.words.length >= WORDS_HARD_CAP) throw new GameError('That is a lot of words. Start the game!');
       if (me.words.some((w) => w.text.toLowerCase() === text.toLowerCase())) throw new GameError('You already added that one');
       me.words.push({ id: newId(), text });
     } },
@@ -1197,6 +1236,7 @@ function createStore(opts = {}) {
       if (!ch.actorId) ch.actorId = nextActor(room);
       if (!ch.actorId) throw new GameError('This team has nobody to act');
       if (me.id !== ch.actorId && room.hostId !== me.id) throw new GameError('The actor starts the clock');
+      topUpWords(room);
       if (!hat(room).length) throw new GameError('No words left for this team');
       ch.step = 'countdown';
       ch.countdownEndsAt = now() + COUNTDOWN_MS;
@@ -1230,7 +1270,10 @@ function createStore(opts = {}) {
     nextTurn: { fn(room) {
       const ch = requireCharades(room, ['summary']);
       const nextTeam = (ch.teamTurn + 1) % room.settings.teamCount;
+      topUpWords(room, nextTeam);
       if (!hat(room, nextTeam).length) {
+        // Only reachable if a team wrote every word there is. The host still has
+        // "End the night" either way.
         ch.step = 'over';
         ch.actorId = null;
         return;

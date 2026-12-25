@@ -157,14 +157,73 @@
   async function send(type, extra) {
     if (!session) return false;
     try {
-      await api('POST', '/api/rooms/' + session.code + '/actions', Object.assign({ token: session.token, type }, extra || {}));
+      const out = await api('POST', '/api/rooms/' + session.code + '/actions', Object.assign({ token: session.token, type }, extra || {}));
+      // The reply carries the new state, so the bro who pressed sees it now instead
+      // of after the broadcast has gone round the houses.
+      if (out && out.state) { beat(); applyState(out.state); }
       return true;
     } catch (e) {
-      if (e.status === 401) dropSession(e.message);
-      else toast(e.message);
+      if (e.status === 401) return (dropSession(e.message), false);
+      // "Not now" means this phone was showing a screen the room has already left —
+      // a stale stream, not something the bro did wrong. Catch up quietly instead of
+      // telling them off.
+      if (e.status === 409 || /not now/i.test(e.message || '')) { resync('stale'); return false; }
+      toast(e.message);
       return false;
     }
   }
+
+  // Every fresh state lands here, whether it came down the stream or back from the
+  // tap that caused it. Older states are ignored: an action reply can overtake a
+  // broadcast, and going backwards is what made screens flicker.
+  let stateAt = 0;
+  function applyState(next, when) {
+    if (!next || !next.room) return;
+    const stamp = Number(next.serverNow) || 0;
+    if (stamp && stateAt && stamp < stateAt) return;
+    stateAt = stamp || stateAt;
+    online = true;
+    failures = 0;
+    offset = stamp - (when || Date.now());
+    const prev = state;
+    state = next;
+    if (next.room.settings.lang) setLang(next.room.settings.lang);
+    const grabbed = ui.pickSel && ui.pickSel !== next.me.character && next.room.players.find((p) => p.character === ui.pickSel && p.id !== next.me.id);
+    if (grabbed && (ui.picking || !next.me.character)) {
+      ui.pickSel = null;
+      ui.pickLost = true; // don't let "That's me" silently pick a different one
+      toast(T('{name} just took that one', { name: grabbed.name }));
+    }
+    react(prev, next);
+    render();
+  }
+
+  // A phone that is backgrounded — locked, or someone opening WhatsApp mid-round —
+  // can have its stream killed with no error ever firing, so it sits on whatever was
+  // on screen for ever while the game moves on. That was bros stuck on the reveal
+  // never seeing the next question. These three catch it.
+  let lastBeat = Date.now();
+  const beat = () => { lastBeat = Date.now(); };
+  function resync(why) {
+    if (!session) return;
+    lastBeat = Date.now();
+    connect(); // closes the dead stream and opens a new one; the server sends state on connect
+    if (why === 'visible') render();
+  }
+  function watchdog() {
+    if (!session || !stream) return;
+    // The server speaks every 20 seconds. Silence for 45 means the stream is gone,
+    // whatever readyState claims.
+    if (Date.now() - lastBeat > 45000) resync('silent');
+  }
+  setInterval(watchdog, 10000);
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) resync('visible');
+    });
+  }
+  // Coming back through the back button hands you a frozen page from the cache.
+  window.addEventListener('pageshow', (e) => { if (e.persisted) resync('restored'); });
 
   function connect() {
     if (!session) return;
@@ -172,22 +231,12 @@
     const url = '/api/rooms/' + session.code + '/events?token=' + encodeURIComponent(session.token);
     stream = new EventSource(url);
     stream.addEventListener('state', (ev) => {
-      const next = JSON.parse(ev.data);
-      online = true;
-      failures = 0;
-      offset = next.serverNow - Date.now();
-      const prev = state;
-      state = next;
-      if (next.room.settings.lang) setLang(next.room.settings.lang);
-      const grabbed = ui.pickSel && ui.pickSel !== next.me.character && next.room.players.find((p) => p.character === ui.pickSel && p.id !== next.me.id);
-      if (grabbed && (ui.picking || !next.me.character)) {
-        ui.pickSel = null;
-        ui.pickLost = true; // don't let "That's me" silently pick a different one
-        toast(T('{name} just took that one', { name: grabbed.name }));
-      }
-      react(prev, next);
-      render();
+      beat();
+      applyState(JSON.parse(ev.data));
     });
+    // The server sends this every 20 seconds. A phone that stops hearing it has a
+    // stream that looks open and is not: see watchdog() below.
+    stream.addEventListener('ping', () => { beat(); online = true; failures = 0; });
     stream.addEventListener('gone', () => dropSession('You left the room'));
     stream.onerror = async () => {
       online = false;
@@ -612,17 +661,21 @@
 
   function wordBox() {
     const r = state.room;
-    const full = r.myWords.length >= r.wordsPerPlayer;
+    // No cap: write as many as you like. The number next to the label is a count,
+    // not a quota, and five is only the point at which we stop nudging.
+    const n = r.myWords.length;
+    const suggested = r.wordsPerPlayer;
     return '<section class="word-box">' +
-      '<div class="row between"><label for="word" class="display" style="font-size:21px">' + T('Drop words in the hat') + '</label><span style="font-weight:900;font-size:14px">' + r.myWords.length + ' / ' + r.wordsPerPlayer + '</span></div>' +
+      '<div class="row between"><label for="word" class="display" style="font-size:21px">' + T('Drop words in the hat') + '</label>' +
+        '<span style="font-weight:900;font-size:14px">' + (n < suggested ? n + ' / ' + suggested : plural(n, 'word')) + '</span></div>' +
       '<div class="row">' +
-        '<input id="word" class="field" data-model="word" data-enter="addWord" value="' + esc(ui.word) + '" maxlength="30" placeholder="' + (full ? T('That\'s your 5!') : T('e.g. Penguin')) + '" autocomplete="off"' + dis(full) + '>' +
-        '<button class="icon-btn square pop" style="width:48px;height:48px;background:var(--yellow)" data-act="addWord" aria-label="' + T('Add word') + '"' + dis(full || !ui.word.trim()) + '>' + icon('plus', 22, 3) + '</button>' +
+        '<input id="word" class="field" data-model="word" data-enter="addWord" value="' + esc(ui.word) + '" maxlength="30" placeholder="' + T('e.g. Penguin') + '" autocomplete="off">' +
+        '<button class="icon-btn square pop" style="width:48px;height:48px;background:var(--yellow)" data-act="addWord" aria-label="' + T('Add word') + '"' + dis(!ui.word.trim()) + '>' + icon('plus', 22, 3) + '</button>' +
       '</div>' +
-      (r.myWords.length ? '<div class="row wrap" style="gap:6px">' + r.myWords.map((w) =>
+      (n ? '<div class="row wrap" style="gap:6px">' + r.myWords.map((w) =>
         '<span class="word-chip popin" data-key="' + esc(w.id) + '">' + esc(w.text) + '<button data-act="removeWord" data-id="' + esc(w.id) + '" aria-label="' + T('Remove {name}', { name: esc(w.text) }) + '">×</button></span>'
       ).join('') + '</div>' : '<div class="small">' + T('Only you can see your words.') + '</div>') +
-      '<div class="small">' + T('Up to 5 each. Your team never gets its own words. Not enough? We fill in the rest.') + '</div>' +
+      '<div class="small">' + T('Five each is plenty, but put in as many as you like. Your team never gets its own words, and the hat tops itself up, so the game runs until you call it.') + '</div>' +
     '</section>';
   }
 

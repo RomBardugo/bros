@@ -31,8 +31,16 @@ function createServer() {
       pending.add(code);
       setImmediate(() => {
         pending.delete(code);
-        broadcast(code);
+        // Runs on its own, outside any request, so it carries its own net.
+        try {
+          broadcast(code);
+        } catch (err) {
+          console.error('[broadcast] ' + code + ' ' + ((err && err.stack) || err));
+        }
       });
+    },
+    onError(err, where) {
+      console.error('[timer] ' + JSON.stringify(where) + ' ' + ((err && err.stack) || err));
     },
   });
 
@@ -44,12 +52,17 @@ function createServer() {
     const set = streams.get(code);
     if (!set) return;
     for (const client of Array.from(set)) {
-      const state = store.view(code, client.playerId);
-      if (state) send(client.res, 'state', state);
-      else {
-        send(client.res, 'gone', { message: 'You left the room' });
-        client.res.end();
-        set.delete(client);
+      // Per phone: if one player's view cannot be built, the others still get theirs.
+      try {
+        const state = store.view(code, client.playerId);
+        if (state) send(client.res, 'state', state);
+        else {
+          send(client.res, 'gone', { message: 'You left the room' });
+          client.res.end();
+          set.delete(client);
+        }
+      } catch (err) {
+        console.error('[view] ' + code + ' ' + ((err && err.stack) || err));
       }
     }
     if (!set.size) streams.delete(code);
@@ -139,7 +152,11 @@ function createServer() {
     if (!streams.has(code)) streams.set(code, new Set());
     streams.get(code).add(client);
     store.connect(token);
-    const ping = setInterval(() => res.write(': ping\n\n'), 20000);
+    // A real event, not a bare comment: a comment keeps the socket warm but fires
+    // nothing in the browser, so the phone cannot tell a live stream from a dead one.
+    // Phones lose this stream silently when they are backgrounded, and this is how
+    // they find out.
+    const ping = setInterval(() => send(res, 'ping', { t: Date.now() }), 20000);
     req.on('close', () => {
       clearInterval(ping);
       const set = streams.get(code);
@@ -175,7 +192,9 @@ function createServer() {
       const who = store.resolve(token);
       if (who.room.code !== code) throw new GameError('Wrong room', 403);
       store.act(token, rest);
-      return json(res, 200, { ok: true });
+      // Hand back the new state to the phone that pressed. Waiting for the broadcast
+      // to come back round is what made every tap feel slow.
+      return json(res, 200, { ok: true, state: store.view(code, who.player.id) });
     }
     if (req.method === 'GET' && code && action === 'events') {
       return openStream(req, res, code, url.searchParams.get('token'));
@@ -222,6 +241,11 @@ if (require.main === module) {
   const port = Number(process.env.PORT) || 3000;
   const { server } = createServer();
   server.listen(port, () => console.log(`Bros is live on http://localhost:${port}`));
+  // Rooms live in memory, so a crash does not restart one room, it closes every room
+  // in the building mid-game. The named guards above should catch everything; this is
+  // what stands between a bug nobody predicted and everybody's night ending at once.
+  process.on('uncaughtException', (err) => console.error('[uncaught] ' + ((err && err.stack) || err)));
+  process.on('unhandledRejection', (err) => console.error('[unhandled] ' + ((err && err.stack) || err)));
 }
 
 module.exports = { createServer };
