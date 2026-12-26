@@ -56,7 +56,7 @@ server/
   index.js   HTTP server: static files, JSON API, live updates (SSE), Guess Who photos
   rooms.js   rooms, players, rules for all four games, what each phone may see
   words.js   Imposter word bank (category → words) and Charades extras, each in English and Hebrew
-  trivia-questions.js  330 Trivia questions in 11 categories, each with four answers, in English and Hebrew
+  trivia-questions.js  390 Trivia questions in 13 categories, each with four answers, in English and Hebrew
 public/
   index.html, styles.css   Sticker Pop design
   app.js     all screens; re-renders from the server's state
@@ -86,7 +86,7 @@ test/
 
 ## Limits and next steps
 
-- **Trivia**: the same question and the same four answers land on every phone. Tap one before the clock runs out. 1,000 points a question — 500 for getting it right and up to 500 more for the clock you had left, so a wrong answer scores nothing however fast it was. 330 questions across 11 categories, standings after every question, and a podium with a few prizes nobody asked for at the end.
+- **Trivia**: the same question and the same four answers land on every phone. Tap one before the clock runs out. 1,000 points a question — 500 for getting it right and up to 500 more for the clock you had left, so a wrong answer scores nothing however fast it was. 390 questions across 13 categories, standings after every question, and a podium with a few prizes nobody asked for at the end.
 
 - 12 players per room; as many Charades words as you like (five each is the nudge) and 5 Guess Who people per player; 1–3 imposters; 2–4 teams.
 - Both Trivia and Most Likely To have an **18+ category**. It is opt-in: the host has to pick it by name, and it never turns up in the default mix.

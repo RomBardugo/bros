@@ -72,8 +72,9 @@
   const TRIVIA_SECOND_CHOICES = [10, 15, 20, 30];
   // The order the host sees them in. 18+ sits last, on its own, and is never on by
   // default: the server will not serve it unless it is picked here.
-  const TRIVIA_CATS = ['General', 'Movies & TV', 'Music', 'Sport', 'Science', 'History',
-    'Food', 'Israel', 'Gaming', 'Weird but true', '18+'];
+  // Same order as the bank in trivia-questions.js, 18+ last so it reads as the opt-in.
+  const TRIVIA_CATS = ['General', 'Movies & TV', 'Music', 'Sport', 'Gross science', 'Food',
+    'Israel', 'Gaming', 'Conspiracies', 'The internet', 'Weird but true', 'Drunk & hungover', '18+'];
   const LIKELY_ROUND_CHOICES = [5, 10, 15, 20];
   const LIKELY_SECOND_CHOICES = [10, 15, 30];
   const LIKELY_CATS = [

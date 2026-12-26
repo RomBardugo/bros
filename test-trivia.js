@@ -3,7 +3,7 @@
 // The clock and the timers are faked, so a whole round runs in milliseconds.
 'use strict';
 const { createStore } = require('./rooms.js');
-const { ALL_TRIVIA } = require('./trivia-questions.js');
+const { ALL_TRIVIA, TRIVIA_CATEGORIES } = require('./trivia-questions.js');
 
 let t = 1000;
 const jobs = [];
@@ -134,6 +134,16 @@ const seen = [];
 for (let n = 0; n < 20; n++) { if (room.trivia.q) seen.push(room.trivia.q.id); run(10001); run(7001); run(4001); }
 ok('a 20-question round never repeats itself', new Set(seen).size === seen.length, seen.length + ' asked, ' + new Set(seen).size + ' different');
 ok('the bank is big enough to matter', ALL_TRIVIA.length >= 300, ALL_TRIVIA.length + ' questions');
+
+// The client has its own copy of the category list. The server rejects anything it does
+// not recognise, so a drift between the two makes a button dead rather than wrong, and
+// nothing else would catch it.
+const appSrc = require('fs').readFileSync(require('path').join(__dirname, 'app.js'), 'utf8');
+const clientCats = [...appSrc.match(/const TRIVIA_CATS = \[([\s\S]*?)\];/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+ok('the client category list matches the bank', JSON.stringify(clientCats) === JSON.stringify(TRIVIA_CATEGORIES),
+  clientCats.length + ' client, ' + TRIVIA_CATEGORIES.length + ' server');
+ok('no question appears in the bank twice', new Set(ALL_TRIVIA.map((q) => q.text)).size === ALL_TRIVIA.length);
+ok('every question is bilingual', ALL_TRIVIA.every((q) => q.textHe && q.answersHe.length === 4 && q.answersHe.every(Boolean)));
 
 console.log('');
 console.log(FAILED.length ? FAILED.length + ' FAILED: ' + FAILED.join(', ') : 'all checks pass');
