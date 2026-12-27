@@ -6,11 +6,11 @@ Notes for Claude (and anyone else) working on **Bros**, a site for live party ga
 
 - **Live:** https://bros-tyel.onrender.com (Render free plan, one instance). https://brozgamez.onrender.com is a second service, kept for the owner to switch to later; it has its own rooms and is not kept up to date. Deploy to the live one.
 - **Deploys are manual.** Pushing to `main` does NOT deploy by itself, because the Render service was created from the public repo URL and has no GitHub webhook. After a push, the owner opens Render and runs **Manual Deploy → Deploy latest commit**. So treat a push to `main` as "going live" and only push there when the owner approves.
-- **On `main`:** the coral/cream design with 21 player characters, all five games, the yellow "?" how-to-play popup, English and Hebrew, the latest Imposter changes (see below), **Most Likely To**, and the per-player **sit this one out**. The owner still has to run Manual Deploy in Render for it to be live.
+- **On `main`:** the coral/cream design with 21 player characters, all seven games, the yellow "?" how-to-play popup, English and Hebrew, the latest Imposter changes (see below), **Most Likely To**, the two **companion games** (Don’t Get Got and Number Scale), and the per-player **sit this one out**. The owner still has to run Manual Deploy in Render for it to be live.
 - **Removed, twice over. Don't bring either back.**
   - **The Race** was built and taken out on 2026-12-24: the owner didn't find it fun. The mockups in `mockups/` still show it.
   - **Trivia** was built and taken out on 2026-12-27, same reason, after a second pass that rebuilt its whole question bank around funnier categories. It is gone from `rooms.js`, `app.js`, `styles.css`, `i18n.js` and the docs, and `trivia-questions.js`, `test-trivia.js` and the trivia mockups are deleted. Its **18+ category lives on in Most Likely To**, which the owner kept.
-  - The pattern is worth reading before building game number six: two of the last three new games were cut for not being fun. Build a mockup, get a yes, and expect the real test to be whether a room actually enjoys it.
+  - The pattern is worth reading before building the next new game: two of the last three new games were cut for not being fun. Build a mockup, get a yes, and expect the real test to be whether a room actually enjoys it.
 - **Open items:**
   - A *Scores* screen exists in the design (points per player across the night). The app has no scoring for it yet, so the owner needs to decide the rules first.
   - Guess Who is styled as a draft and waits for the owner's feedback.
@@ -27,6 +27,8 @@ Plain Node.js (18+) with **no dependencies** and no build step. The layout is fl
 | `app.js` | The whole client in one file. Screens are HTML strings, applied by a small DOM morph patcher. Clicks go through `data-act="name"` → `actions[name]`, and inputs bind with `data-model`. `GAMES` and `RULES` (the "?" popup steps) live here. |
 | `i18n.js` | Hebrew strings keyed by the English text (`I18N.HE`), plus `PATTERNS` for translating server error messages. |
 | `words.js` | Word pools as `[English, Hebrew]` pairs: `WORD_BANK` (Imposter, about 280 words in 14 categories) and `CHARADES_WORDS` (about 200). Duplicates in `CHARADES_WORDS` are removed when the file loads. |
+| `missions.js` | Don’t Get Got: 36 missions as `[English, Hebrew]` in three difficulties (easy, medium, chaos). Server-side only. Stable ids, so a room never repeats one. |
+| `scale-prompts.js` | Number Scale: 32 prompts in four categories, each with its own 1-end and 100-end labels, bilingual. Server-side only. |
 | `questions.js` | Most Likely To: 155 questions as `[English, Hebrew]` pairs in five categories (Friends, Family, Awkward, Grown-up, 18+). Server-side only, like `words.js`. Each gets a stable `id` so a room never repeats one. |
 | `analytics.js` | Counts what the room does, rolled up per day in memory. Takes events from `rooms.js` through the `onEvent` hook. Holds no list of events, so memory stays flat however long the server runs. |
 | `stats-page.js` | Builds the `/stats` page: plain server-rendered HTML, no scripts and no fonts, so it opens on a phone on bad wifi. |
@@ -84,6 +86,44 @@ Rooms live in memory, so run **one instance**. A restart closes every open room.
   - **18+ is opt-in.** "Mixed" means every category *except* 18+; the host has to pick
     it by name, and it wears a red badge. `ADULT` is exported from `questions.js` so the
     name of the category lives with the questions.
+- **Don’t Get Got** (id `gotcha`) and **Number Scale** (id `scale`) are **companion games**:
+  the play happens face to face and the app only holds the secrets and the score. They
+  are a different shape from the other five, so expect them to break assumptions that
+  hold elsewhere.
+  - **Don’t Get Got has no clock and no turn order.** Nothing is scheduled, nobody is
+    waiting on anybody, and the room only moves when a bro owns up or the host ends it.
+    There is no `setTimer` call in it at all — don't add one without a reason.
+  - **The feed is the game's only output, so it has to interrupt.** Phones are face down.
+    A new entry fires a sound, a vibration and a toast on every other phone; that moment
+    is the point of the game. `react()` diffs the feed by entry id to find it.
+  - **The undo window is 5 seconds**, enforced on the server (`GOTCHA_UNDO_MS`), and the
+    feed entry carries the mission object and the id of the one drawn after it, so an
+    undo can hand the old mission back and release the new one. A client-only undo would
+    have left the room already told.
+  - **A swapped mission stays marked used.** Otherwise the swap buys nothing: the same
+    mission comes round again later in the same room.
+  - **Number Scale draws numbers at least 5 apart** (`drawNumbers`). Two bros on 51 and 52
+    cannot be ordered by anyone however good their answers were, which turns the round
+    into a coin toss. The gap relaxes to 3 and then to 1 only if the range genuinely
+    cannot hold it, and the function never returns a short list.
+  - **Nobody is scored on placing themselves.** `scoreGuess` skips the scorer: they know
+    their own number, so it would be free marks that scale with nothing. Both functions
+    are pure and exported, and `test-games.js` covers them directly.
+  - **The ordering list is shuffled per phone** (`sc.shown`), not sent in true order or in
+    the order bros typed. Either would hand out the answer.
+  - **Up and down buttons, not drag.** The app already has drag (3 of Hearts), and it was
+    the wrong tool here: a drag fights the page scroll, needs two hands, and reads
+    backwards in right-to-left. Don't "upgrade" it to a drag.
+  - **What `view()` must never send**, and the reason each one matters:
+    - another bro's **active mission text** — knowing it is exactly how you avoid being got;
+    - a **secret number** before the reveal, including on the ordering screen, where it is
+      held rather than printed because that is the phase with a bro either side of you;
+    - another bro's **ordering** before the reveal.
+    `test-games.js` asserts all three, and the browser test re-checks them against the
+    real page HTML rather than the API, because a leak in a template is still a leak.
+  - A bro who **did not lock** before a forced reveal scores nothing and is shown as such;
+    one who **wrote nothing** still appears in the line, so the positions do not shift.
+
 - **Sitting a game out** (any player, any game): a bro who has had enough taps **Sit
   this one out** under the game. They stay in the room and in the player list, and
   they are back in automatically at the lobby. Three things make this safe, and all
@@ -180,10 +220,15 @@ PORT=3123 npm start
 ```
 
 `node test-likely.js` (35 checks), `node test-sitout.js` (22), `node test-charades.js`
-(9) and `node test-analytics.js` (25) check those rules against `rooms.js` with a faked
-clock, so a whole night runs in milliseconds. No dependencies, no runner. The other
-three games have no automated tests of their own, though `test-sitout.js` touches all
-five.
+(9), `node test-analytics.js` (25) and `node test-games.js` (72) check those rules
+against `rooms.js` with a faked clock, so a whole night runs in milliseconds. No
+dependencies, no runner. Imposter, 3 of Hearts and Guess Who have no tests of their
+own, though `test-sitout.js` touches five of the seven games.
+
+`test-games.js` is the one to run after touching either companion game. Alongside the
+rules it asserts the three things that must never leak (another bro's live mission, a
+secret number before the reveal, another bro's ordering) and covers `drawNumbers` and
+`scoreGuess` directly, since both are pure.
 
 `test-analytics.js` is the one to run after touching `rooms.js` lifecycle code: it
 covers the counting, that an abandoned room still reports its minutes against the right

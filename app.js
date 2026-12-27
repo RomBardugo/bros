@@ -65,8 +65,17 @@
     hearts: { name: '3 of Hearts', color: 'var(--pink)', icon: 'heart' },
     whoami: { name: 'Guess Who', color: 'var(--blue)', icon: 'who' },
     likely: { name: 'Most Likely To', color: 'var(--orange)', icon: 'vote' },
+    gotcha: { name: 'Don\u2019t Get Got', color: 'var(--coral)', icon: 'mask' },
+    scale: { name: 'Number Scale', color: 'var(--sky)', icon: 'score' },
   };
-  const GAME_ORDER = ['imposter', 'charades', 'hearts', 'whoami', 'likely'];
+  const GAME_ORDER = ['imposter', 'charades', 'hearts', 'whoami', 'likely', 'gotcha', 'scale'];
+  const GOTCHA_COUNTS = [1, 2, 3, 4, 5];
+  const GOTCHA_LEVELS = [
+    ['easy', 'Light touch'],
+    ['medium', 'Takes some work'],
+    ['chaos', 'Chaos'],
+  ];
+  const SCALE_CATS = ['Classic', 'Dates & friends', 'Awkward', 'Hypotheticals'];
   // The order the host sees them in. 18+ sits last, on its own, and is never on by
   // default: the server will not serve it unless it is picked here.
   const LIKELY_ROUND_CHOICES = [5, 10, 15, 20];
@@ -96,6 +105,12 @@
     sending: false,
     toast: null,
     peeking: false,
+    busted: false,       // the "who got you?" picker is open
+    clue: null,          // what is typed in the clue box, before it is saved
+    order: null,         // the line a bro is arranging, before they lock it
+    orderRound: 0,
+    openGuess: null,     // whose guess is expanded on the summary
+    askQ: '', askLow: '', askHigh: '',
     teamsOpen: false,
     sel: null,
     kickId: null,
@@ -304,6 +319,48 @@
       }
     }
 
+    // Don't Get Got lives on this. Phones are face down on the table and nobody is
+    // watching the feed, so a new entry has to announce itself: the moment somebody
+    // owns up is the moment the room wants to look.
+    const pg = prev && prev.gotcha;
+    const ng = next.gotcha;
+    if (ng && pg && ng.step === 'play') {
+      const fresh = ng.feed.find((e) => !pg.feed.some((o) => o.id === e.id));
+      if (fresh && fresh.actorId !== next.me.id) {
+        const who = next.room.players.find((p) => p.id === fresh.actorId);
+        const name = who ? who.name : '';
+        Sound.play(fresh.type === 'done' ? 'correct' : 'miss');
+        try { if (navigator.vibrate) navigator.vibrate([120, 60, 120]); } catch (e) { /* not supported */ }
+        toast(fresh.type === 'done'
+          ? (fresh.text ? T('{name} pulled one off: \u201c{what}\u201d', { name, what: loc(fresh.text, fresh.textHe) })
+                        : T('{name} pulled one off', { name }))
+          : (fresh.text ? T('{name} got caught: \u201c{what}\u201d', { name, what: loc(fresh.text, fresh.textHe) })
+                        : T('{name} got caught', { name })));
+      }
+      // Your own new mission is worth a nudge too: it arrives with no screen change.
+      const mineNow = ng.mission && (!pg.mission || pg.mission.text !== ng.mission.text);
+      if (mineNow) { ui.peeking = false; Sound.play('pop'); }
+    }
+    if (ng && pg && pg.step === 'play' && ng.step === 'over') Sound.play('win');
+
+    const ps = prev && prev.scale;
+    const ns = next.scale;
+    if (ns && ps) {
+      if (ps.round !== ns.round) { ui.peeking = false; ui.openGuess = null; ui.clue = null; Sound.play('shuffle'); }
+      else if (ps.step !== ns.step) {
+        ui.peeking = false;
+        if (ns.step === 'order') { Sound.play('go'); ui.clue = null; }
+        else if (ns.step === 'reveal') Sound.play('reveal');
+        else if (ns.step === 'summary') Sound.play('win');
+      } else if (ns.step === 'reveal' && ns.revealed > ps.revealed) Sound.play('flip');
+      else if (ns.step === 'order' && ns.lockedCount > ps.lockedCount) Sound.play('beep');
+      else if (ns.step === 'clues') {
+        const was = ps.clues.filter((c) => c.text).length;
+        const isNow = ns.clues.filter((c) => c.text).length;
+        if (isNow > was) Sound.play('pop');
+      }
+    }
+
     const pw = prev && prev.whoami;
     const nw = next.whoami;
     if (nw && pw && pw.round === nw.round) {
@@ -433,6 +490,18 @@
       { icon: 'vote', title: 'Vote in secret', text: 'Tap the bro who fits. Nobody sees your pick until the clock runs out.' },
       { icon: 'score', title: 'The reveal', text: 'Votes pop up together. Most votes wins the title, and a tie counts for everyone tied. Only 2 bros? See if you agree.' },
       { icon: 'crown', title: 'Titles of the night', text: 'After the last round, titles go out from all the votes.' },
+    ],
+    gotcha: [
+      { icon: 'hidden', title: 'A secret mission', text: 'Your phone gives you one small thing to pull off on the bros in the room. Nobody else can see it.' },
+      { icon: 'chat', title: 'Just talk', text: 'Put the phone down. Get it done in normal conversation \u2014 the second anyone suspects you, it is over.' },
+      { icon: 'done', title: 'Own up either way', text: 'Pulled it off? Tap Nailed it. Rumbled? Tap Busted and say who got you \u2014 they take the point.' },
+      { icon: 'score', title: 'The funny part', text: 'The moment you tap, the room finally sees what you were up to.' },
+    ],
+    scale: [
+      { icon: 'hidden', title: 'A secret number', text: 'Everyone gets a different number from 1 to 100. Only you see yours.' },
+      { icon: 'chat', title: 'Say it out loud', text: 'Answer the question at exactly your level \u2014 1 is tame, 100 is unhinged. Then type what you said so nobody forgets.' },
+      { icon: 'score', title: 'Line everyone up', text: 'Put all the bros in order, lowest to highest, from what they said. In secret.' },
+      { icon: 'crown', title: 'The reveal', text: 'The real order opens one by one. Spot on = 10, one place out = 5, everyone right = 15 more.' },
     ],
   };
   const DIR_ICONS = { back: 1, next: 1, prev: 1 };
@@ -649,6 +718,25 @@
       if (n < 2) return { ok: false, hint: T('Need 1 more bro to start') };
       return { ok: true, hint: T('{bros} \u00B7 {n} rounds \u00B7 {cat}', { bros: plural(n, 'bro'), n: r.settings.likelyRounds, cat: esc(T(r.settings.likelyCat)) }) };
     }
+    if (r.game === 'gotcha') {
+      const need = 3 - n;
+      if (need > 0) return { ok: false, hint: T('Need {more} to start', { more: plural(need, 'more bro') }) };
+      const lv = r.settings.gotchaLevels || [];
+      return { ok: true, hint: T('{bros} \u00B7 {n} missions each \u00B7 {how}', {
+        bros: plural(n, 'bro'), n: r.settings.gotchaPerPlayer,
+        how: lv.length ? lv.map((d) => T(GOTCHA_LEVELS.find((g) => g[0] === d)[1])).join(', ') : T('every level'),
+      }) };
+    }
+    if (r.game === 'scale') {
+      const need = 3 - n;
+      if (need > 0) return { ok: false, hint: T('Need {more} to start', { more: plural(need, 'more bro') }) };
+      if (r.settings.scaleMax === 10 && n > 10) return { ok: false, hint: T('Too many bros for 1\u201310. Switch to 1\u2013100.') };
+      const cats = r.settings.scaleCats || [];
+      return { ok: true, hint: T('{bros} \u00B7 1\u2013{max} \u00B7 {cat}', {
+        bros: plural(n, 'bro'), max: r.settings.scaleMax,
+        cat: cats.length ? cats.map((c) => esc(T(c))).join(', ') : T('everything'),
+      }) };
+    }
     if (r.game === 'whoami') {
       if (n < 2) return { ok: false, hint: T('Need 1 more bro to start') };
       const missing = n - r.poolCount;
@@ -774,6 +862,60 @@
             '<button class="toggle' + (st.likelyVoters ? ' on' : '') + '" data-act="likelyVoters" role="switch" aria-checked="' + !!st.likelyVoters + '" aria-label="' + T('Show who voted') + '"><i></i></button></div>' +
         '</section>';
     }
+    if (r.game === 'gotcha') {
+      const st = r.settings;
+      const on = st.gotchaLevels || [];
+      if (!host) {
+        return '<section class="card flat col" style="padding:12px 14px;gap:6px">' +
+          '<span class="set-name">' + T('Don\u2019t Get Got') + '</span>' +
+          '<span class="set-sub">' + T('{n} missions each. Pull them off without anyone noticing.', { n: st.gotchaPerPlayer }) + '</span>' +
+        '</section>';
+      }
+      const seg = (act, attr, opts, cur) => '<div class="seg">' + opts.map((o) =>
+        '<button class="' + (cur === o[0] ? 'on' : '') + '" data-act="' + act + '" data-' + attr + '="' + o[0] + '">' + o[1] + '</button>').join('') + '</div>';
+      return '<section class="card flat col" style="padding:12px 14px;gap:12px">' +
+          '<div class="set-row stack"><span class="set-name">' + T('Missions to win') + '<span class="set-sub">' + T('First bro to finish this many takes it') + '</span></span>' +
+            seg('gotchaCount', 'count', GOTCHA_COUNTS.map((n) => [String(n), String(n)]), String(st.gotchaPerPlayer)) + '</div>' +
+        '</section>' +
+        '<section class="card flat col" style="padding:12px 14px;gap:8px">' +
+          '<span class="set-name">' + T('How hard') + '<span class="set-sub">' + T('Pick none and you get all of them') + '</span></span>' +
+          '<div class="cat-wrap">' + GOTCHA_LEVELS.map((g) =>
+            '<button class="cat' + (on.includes(g[0]) ? ' on' : '') + '" data-act="gotchaLevel" data-level="' + g[0] + '">' + T(g[1]) + '</button>').join('') + '</div>' +
+        '</section>' +
+        '<section class="card flat col" style="padding:12px 14px;gap:12px">' +
+          '<div class="set-row"><span class="set-name">' + T('Tell the room straight away') + '<span class="set-sub">' + T('Off means every mission is saved for the end') + '</span></span>' +
+            '<button class="toggle' + (st.gotchaRevealNow ? ' on' : '') + '" data-act="gotchaReveal" role="switch" aria-checked="' + !!st.gotchaRevealNow + '" aria-label="' + T('Tell the room straight away') + '"><i></i></button></div>' +
+          '<div class="set-row"><span class="set-name">' + T('Stop at the target') + '<span class="set-sub">' + T('Off means you play until the host calls it') + '</span></span>' +
+            '<button class="toggle' + (st.gotchaAutoEnd ? ' on' : '') + '" data-act="gotchaAutoEnd" role="switch" aria-checked="' + !!st.gotchaAutoEnd + '" aria-label="' + T('Stop at the target') + '"><i></i></button></div>' +
+        '</section>';
+    }
+    if (r.game === 'scale') {
+      const st = r.settings;
+      const cats = st.scaleCats || [];
+      if (!host) {
+        return '<section class="card flat col" style="padding:12px 14px;gap:6px">' +
+          '<span class="set-name">' + T('Number Scale') + '</span>' +
+          '<span class="set-sub">' + T('Secret numbers from 1 to {max}. Say your answer, then line everyone up.', { max: st.scaleMax }) + '</span>' +
+        '</section>';
+      }
+      const tooMany = st.scaleMax === 10 && r.players.length > 10;
+      const seg = (act, attr, opts, cur) => '<div class="seg">' + opts.map((o) =>
+        '<button class="' + (cur === o[0] ? 'on' : '') + '" data-act="' + act + '" data-' + attr + '="' + o[0] + '">' + o[1] + '</button>').join('') + '</div>';
+      return '<section class="card flat col" style="padding:12px 14px;gap:12px">' +
+          '<div class="set-row stack"><span class="set-name">' + T('The scale') + '<span class="set-sub">' + T('1\u2013100 leaves room to be subtle. 1\u201310 is blunt and fast.') + '</span></span>' +
+            seg('scaleMax', 'max', [['100', '1\u2013100'], ['10', '1\u201310']], String(st.scaleMax)) + '</div>' +
+          (tooMany ? '<div class="small" style="color:var(--heart);font-weight:800">' + T('1\u201310 only holds 10 bros. Switch to 1\u2013100.') + '</div>' : '') +
+        '</section>' +
+        '<section class="card flat col" style="padding:12px 14px;gap:8px">' +
+          '<span class="set-name">' + T('Questions') + '<span class="set-sub">' + T('Pick none and you get all of them') + '</span></span>' +
+          '<div class="cat-wrap">' + SCALE_CATS.map((c) =>
+            '<button class="cat' + (cats.includes(c) ? ' on' : '') + '" data-act="scaleCat" data-cat="' + esc(c) + '">' + esc(T(c)) + '</button>').join('') + '</div>' +
+        '</section>' +
+        '<section class="card flat col" style="padding:12px 14px;gap:12px">' +
+          '<div class="set-row"><span class="set-name">' + T('Keep score') + '<span class="set-sub">' + T('Off is just the reveal, no points') + '</span></span>' +
+            '<button class="toggle' + (st.scaleScoring ? ' on' : '') + '" data-act="scaleScoring" role="switch" aria-checked="' + !!st.scaleScoring + '" aria-label="' + T('Keep score') + '"><i></i></button></div>' +
+        '</section>';
+    }
     if (r.game === 'whoami') {
       return peopleBox() +
         '<div class="row between card flat" style="padding:8px 14px;background:var(--yellow)"><span style="font-weight:900">' + T('People in the pool') + '</span><span class="display" style="font-size:28px">' + r.poolCount + '</span></div>';
@@ -806,9 +948,11 @@
     "hearts": "<svg aria-hidden=\"true\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 164 150\"><g transform=\"translate(42 84) rotate(-24)\"><rect x=\"-26\" y=\"-35\" width=\"52\" height=\"70\" rx=\"10\" fill=\"#9C90EE\" stroke=\"#2E211E\" stroke-width=\"4.500\"/><rect x=\"-18\" y=\"-27\" width=\"36\" height=\"54\" rx=\"6\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"2.500\"/><path d=\"M0 14 C-22 -2 -17 -17 -8 -17 Q-2 -17 0 -10 Q2 -17 8 -17 C17 -17 22 -2 0 14Z\" transform=\"scale(.6)\" fill=\"#2E211E\"/></g><g transform=\"translate(122 84) rotate(24)\"><rect x=\"-26\" y=\"-35\" width=\"52\" height=\"70\" rx=\"10\" fill=\"#4A97E8\" stroke=\"#2E211E\" stroke-width=\"4.500\"/><rect x=\"-18\" y=\"-27\" width=\"36\" height=\"54\" rx=\"6\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"2.500\"/><path d=\"M0 14 C-22 -2 -17 -17 -8 -17 Q-2 -17 0 -10 Q2 -17 8 -17 C17 -17 22 -2 0 14Z\" transform=\"scale(.6)\" fill=\"#2E211E\"/></g><g transform=\"translate(82 74) scale(1.3)\"><g transform=\"translate(0 0) rotate(0)\"><rect x=\"-26\" y=\"-35\" width=\"52\" height=\"70\" rx=\"10\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.500\"/><text x=\"-15\" y=\"-15\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"18\" fill=\"#2E211E\">3</text><path d=\"M0 14 C-22 -2 -17 -17 -8 -17 Q-2 -17 0 -10 Q2 -17 8 -17 C17 -17 22 -2 0 14Z\" transform=\"translate(3 -20) scale(.52)\" fill=\"#E8394A\"/><path d=\"M0 14 C-22 -2 -17 -17 -8 -17 Q-2 -17 0 -10 Q2 -17 8 -17 C17 -17 22 -2 0 14Z\" transform=\"translate(3 1) scale(.52)\" fill=\"#E8394A\"/><path d=\"M0 14 C-22 -2 -17 -17 -8 -17 Q-2 -17 0 -10 Q2 -17 8 -17 C17 -17 22 -2 0 14Z\" transform=\"translate(3 22) scale(.52 -.52)\" fill=\"#E8394A\"/></g></g></svg>",
     "whoami": "<svg aria-hidden=\"true\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 164 150\"><g transform=\"translate(82 78) rotate(-5)\"><rect x=\"-44\" y=\"-54\" width=\"88\" height=\"112\" rx=\"8\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.500\"/><rect x=\"-34\" y=\"-44\" width=\"68\" height=\"70\" rx=\"4\" fill=\"#FFD98A\" stroke=\"#2E211E\" stroke-width=\"3\"/><path d=\"M-28 25 C-28 6 -14 4 -9 2 C-22 -8 -20 -34 0 -34 C20 -34 22 -8 9 2 C14 4 28 6 28 25Z\" fill=\"#2E211E\"/><text x=\"0\" y=\"1\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"34\" fill=\"#fff\">?</text><path d=\"M-22 42H22\" fill=\"none\" stroke=\"#CDBFB4\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" /></g><g transform=\"translate(86 22) rotate(-5)\"><rect x=\"-19\" y=\"-9\" width=\"38\" height=\"17\" fill=\"#F2614C\" stroke=\"#2E211E\" stroke-width=\"3.500\"/></g><g transform=\"rotate(-14 20 66)\"><text x=\"20\" y=\"66\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"36\" fill=\"#fff\">?</text></g><g transform=\"rotate(14 146 98)\"><text x=\"146\" y=\"98\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"42\" fill=\"#fff\">?</text></g></svg>",
     "likely": "<svg aria-hidden=\"true\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 164 150\"><g transform=\"rotate(-9 86 56)\"><rect x=\"58\" y=\"16\" width=\"56\" height=\"44\" rx=\"8\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.5\"/><path d=\"M70 38 l7 8 l16 -19\" fill=\"none\" stroke=\"#F2614C\" stroke-width=\"6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g><rect x=\"30\" y=\"64\" width=\"104\" height=\"66\" rx=\"14\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.5\"/><rect x=\"54\" y=\"76\" width=\"56\" height=\"11\" rx=\"5.5\" fill=\"#2E211E\"/><path d=\"M48 104 v14 M62 100 v18 M76 104 v14\" stroke=\"#2E211E\" stroke-width=\"4\" stroke-linecap=\"round\"/><path d=\"M96 112 l7 7 l14 -16\" fill=\"none\" stroke=\"#5CCBA6\" stroke-width=\"5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M14 42 L14 20 L26 30 L35 14 L44 30 L56 20 L56 42 Z\" fill=\"#F4AC36\" stroke=\"#2E211E\" stroke-width=\"4.5\" stroke-linejoin=\"round\"/></svg>",
+    "gotcha": "<svg aria-hidden=\"true\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 164 150\"><g transform=\"translate(60 84) rotate(-8)\"><rect x=\"-46\" y=\"-32\" width=\"92\" height=\"64\" rx=\"9\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.5\"/><path d=\"M-46 -26 L0 8 L46 -26\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"4\" stroke-linejoin=\"round\"/><circle cx=\"0\" cy=\"4\" r=\"13\" fill=\"#F2614C\" stroke=\"#2E211E\" stroke-width=\"4\"/><text x=\"0\" y=\"11\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"17\" fill=\"#fff\">!</text></g><g transform=\"translate(122 40)\"><path d=\"M-28 0 Q0 -21 28 0 Q0 21 -28 0 Z\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.5\" stroke-linejoin=\"round\"/><circle cx=\"0\" cy=\"0\" r=\"8.5\" fill=\"#2E211E\"/><circle cx=\"3\" cy=\"-3\" r=\"2.6\" fill=\"#fff\"/></g><path d=\"M12 132 q10 -22 26 -26 q7 -2 6 5 q-1 6 -7 10\" fill=\"none\" stroke=\"#2E211E\" stroke-width=\"8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M26 24 l5 -12 M44 20 l1 -13 M10 40 l-11 -6\" fill=\"none\" stroke=\"#fff\" stroke-width=\"4\" stroke-linecap=\"round\"/></svg>",
+    "scale": "<svg aria-hidden=\"true\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 164 150\"><rect x=\"16\" y=\"96\" width=\"132\" height=\"20\" rx=\"10\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.5\"/><rect x=\"18.5\" y=\"98.5\" width=\"60\" height=\"15\" rx=\"7.5\" fill=\"#4A97E8\"/><path d=\"M50 96 v20 M82 94 v24 M114 96 v20\" stroke=\"#2E211E\" stroke-width=\"3.5\" stroke-linecap=\"round\"/><text x=\"18\" y=\"137\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"17\" fill=\"#fff\">1</text><text x=\"122\" y=\"137\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"17\" fill=\"#fff\">100</text><g transform=\"translate(60 48) rotate(-10)\"><rect x=\"-30\" y=\"-38\" width=\"60\" height=\"76\" rx=\"10\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.5\"/><text x=\"0\" y=\"16\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"44\" fill=\"#2E211E\">72</text></g><g transform=\"translate(116 44) rotate(12)\"><rect x=\"-26\" y=\"-34\" width=\"52\" height=\"68\" rx=\"9\" fill=\"#F4AC36\" stroke=\"#2E211E\" stroke-width=\"4.5\"/><text x=\"0\" y=\"14\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"38\" fill=\"#2E211E\">?</text></g><path d=\"M44 120 l6 -10\" stroke=\"#fff\" stroke-width=\"4\" stroke-linecap=\"round\"/></svg>",
   };
 
-  const GAME_LINES = { imposter: 'One of you is faking', charades: 'Act, no talking', hearts: 'Draw it and win', whoami: 'Who did you get?', likely: 'Vote for a bro' };
+  const GAME_LINES = { imposter: 'One of you is faking', charades: 'Act, no talking', hearts: 'Draw it and win', whoami: 'Who did you get?', likely: 'Vote for a bro', gotcha: 'Pull it off, quietly', scale: 'Where do you land?' };
 
   function roomPlayers() {
     const r = state.room;
@@ -1786,6 +1930,359 @@
     return gameScreen('', head, ask + body);
   }
 
+  // ---------- Don't Get Got ----------
+
+  // The mission is face down by default. The whole game rests on nobody over your
+  // shoulder reading it, and in a room where everyone is sitting close that is a real
+  // risk, so it takes a deliberate press to show it.
+  function missionCard(gt) {
+    const open = ui.peeking;
+    const m = gt.mission;
+    if (!m) return '<div class="mission-card done">' + T('No mission right now') + '</div>';
+    const level = T(GOTCHA_LEVELS.find((g) => g[0] === m.difficulty)[1]);
+    return '<div class="mission-card' + (open ? ' open' : '') + '">' +
+      '<span class="mission-level lvl-' + m.difficulty + '">' + level + '</span>' +
+      (open
+        ? '<p class="mission-text">' + esc(loc(m.text, m.textHe)) + '</p>'
+        : '<div class="mission-hide">' + icon('hidden', 34) + '<span>' + T('Hold to read your mission') + '</span></div>') +
+      '<button class="mission-peek" data-peek aria-label="' + T('Hold to read your mission') + '"></button>' +
+    '</div>';
+  }
+
+  function gotchaPlay(gt) {
+    const r = state.room;
+    const me = gt;
+    const undo = gt.undoable;
+    const left = Math.max(0, gt.perPlayer - gt.myDone);
+    return '<div class="gotcha">' +
+      '<div class="gotcha-tally">' +
+        '<span class="tally-bit"><b>' + gt.myDone + '</b>' + T('nailed') + '</span>' +
+        '<span class="tally-bit"><b>' + gt.myCaught + '</b>' + T('busted') + '</span>' +
+        '<span class="tally-bit"><b>' + gt.myCatches + '</b>' + T('caught a bro') + '</span>' +
+      '</div>' +
+      (gt.autoEnd ? '<p class="gotcha-goal">' + (left > 0
+        ? T('{n} to go', { n: plural(left, 'mission') })
+        : T('One more and it is yours')) + '</p>' : '') +
+      missionCard(gt) +
+      (undo
+        ? '<div class="undo-bar"><span>' + (undo.type === 'done' ? T('Marked as nailed') : T('Marked as busted')) + '</span>' +
+            '<button data-act="missionUndo">' + T('Undo') + '</button></div>'
+        : (ui.busted
+          ? bustedPicker()
+          : '<div class="gotcha-acts">' +
+              '<button class="cta big-done" data-act="missionDone"' + dis(!me.mission) + '>' + icon('done', 22) + T('Nailed it') + '</button>' +
+              '<button class="cta big-bust" data-act="bustedOpen"' + dis(!me.mission) + '>' + icon('eye', 22) + T('Busted') + '</button>' +
+            '</div>')) +
+      (gt.rerolls > 0 && !undo && !ui.busted
+        ? '<button class="swap-btn" data-act="missionReroll">' + T('Swap this one ({n} left)', { n: gt.rerolls }) + '</button>'
+        : '') +
+      gotchaFeed(gt) +
+    '</div>';
+  }
+
+  // Naming the bro who caught you is worth a point to them, but it has to be skippable:
+  // half the time nobody "caught" you, you just gave up on the mission.
+  function bustedPicker() {
+    const r = state.room;
+    const others = r.players.filter((p) => p.id !== state.me.id && !p.satOut);
+    return '<div class="busted-box">' +
+      '<p class="busted-q">' + T('Who got you?') + '</p>' +
+      '<div class="busted-who">' + others.map((p) =>
+        '<button class="busted-pick" data-act="missionCaught" data-who="' + p.id + '">' + avatar(p, 'sm') + '<span>' + esc(p.name) + '</span></button>').join('') + '</div>' +
+      '<div class="row" style="gap:8px">' +
+        '<button class="cta ghost" data-act="missionCaught" data-who="">' + T('Nobody \u2014 I bottled it') + '</button>' +
+        '<button class="cta ghost" data-act="bustedClose">' + T('Cancel') + '</button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function gotchaFeed(gt) {
+    if (!gt.feed.length) return '<p class="feed-empty">' + T('Nothing has happened yet. Go and do something.') + '</p>';
+    return '<div class="feed">' + gt.feed.slice(0, 12).map((e) => {
+      const who = player(e.actorId);
+      const by = e.byId ? player(e.byId) : null;
+      return '<div class="feed-row ' + e.type + '">' +
+        (who ? avatar(who, 'xs') : '') +
+        '<div class="feed-text">' +
+          '<b>' + esc(who ? who.name : '?') + '</b> ' +
+          (e.type === 'done' ? T('pulled one off') : (by ? T('got caught by {name}', { name: esc(by.name) }) : T('got caught'))) +
+          (e.text ? '<i>\u201c' + esc(loc(e.text, e.textHe)) + '\u201d</i>' : '<i class="hushed">' + T('saved for the end') + '</i>') +
+        '</div>' +
+      '</div>';
+    }).join('') + '</div>';
+  }
+
+  function gotchaOver(gt) {
+    const board = gt.board || [];
+    const win = gt.winnerId ? player(gt.winnerId) : null;
+    return '<div class="gotcha-end">' +
+      (win
+        ? '<div class="winner-card">' + avatar(win, 'lg') + '<p class="winner-name">' + esc(win.name) + '</p><p class="winner-sub">' + T('got away with the most') + '</p></div>'
+        : '<p class="winner-sub">' + T('Nobody got away with anything.') + '</p>') +
+      '<div class="board">' + board.map((row, i) => {
+        const p = player(row.playerId);
+        if (!p) return '';
+        return '<div class="board-row">' +
+          '<span class="board-rank">' + (i + 1) + '</span>' + avatar(p, 'xs') +
+          '<span class="board-name">' + esc(p.name) + '</span>' +
+          '<span class="board-bits">' + T('{a} nailed \u00B7 {b} busted \u00B7 {c} caught', { a: row.done, b: row.caught, c: row.catches }) + '</span>' +
+          '<span class="board-score">' + row.score + '</span>' +
+        '</div>';
+      }).join('') + '</div>' +
+      '<h3 class="feed-title">' + T('Everything that happened') + '</h3>' +
+      gotchaFeed(gt) +
+      (state.me.isHost
+        ? '<button class="cta" data-act="gotchaAgain">' + T('Play again') + '</button><button class="cta ghost" data-act="toLobbyNow">' + T('Back to the games') + '</button>'
+        : waitingDots(T('Waiting for the host\u2026')));
+  }
+
+  function gotchaScreen() {
+    const gt = state.gotcha;
+    const head = gameBand('gotcha', T('Don\u2019t Get Got'), [], muteButton());
+    const body = gt.step === 'over' ? gotchaOver(gt) : gotchaPlay(gt);
+    const hostBar = gt.step === 'play' && state.me.isHost
+      ? '<button class="cta ghost small-end" data-act="gotchaEnd">' + T('Call it and show the scores') + '</button>' : '';
+    return gameScreen('gotcha-screen', head, body + hostBar);
+  }
+
+  // ---------- Number Scale ----------
+
+  function scalePrompt(sc) {
+    const p = sc.prompt;
+    if (!p) return '';
+    return '<div class="scale-q">' +
+      (p.categoryHe || p.category ? '<span class="scale-cat">' + esc(loc(p.category, p.categoryHe)) + '</span>' : '') +
+      '<p class="scale-qt">' + esc(loc(p.question, p.questionHe)) + '</p>' +
+      '<div class="scale-ends">' +
+        '<span class="end low"><b>1</b>' + esc(loc(p.low, p.lowHe)) + '</span>' +
+        '<span class="end high"><b>' + sc.rangeMax + '</b>' + esc(loc(p.high, p.highHe)) + '</span>' +
+      '</div>' +
+    '</div>';
+  }
+
+  // Same reasoning as the mission card: the number is the only thing worth hiding, and
+  // the bro next to you is exactly who must not see it.
+  function numberCard(sc) {
+    const open = ui.peeking;
+    return '<div class="num-card' + (open ? ' open' : '') + '">' +
+      (open
+        ? '<span class="num-big">' + sc.myNumber + '</span><span class="num-sub">' + T('Answer at this level') + '</span>'
+        : '<div class="num-hide">' + icon('hidden', 30) + '<span>' + T('Hold to see your number') + '</span></div>') +
+      '<button class="num-peek" data-peek aria-label="' + T('Hold to see your number') + '"></button>' +
+    '</div>';
+  }
+
+  function scaleClues(sc) {
+    const r = state.room;
+    const live = r.players.filter((p) => !p.satOut);
+    const done = sc.clues.filter((c) => c.text).length;
+    const mine = sc.myClue;
+    return '<div class="scale-clues">' +
+      numberCard(sc) +
+      '<div class="clue-entry">' +
+        '<label class="clue-label">' + T('Say it out loud first. Then type it here so nobody forgets.') + '</label>' +
+        '<div class="row" style="gap:8px">' +
+          '<input class="field" type="text" maxlength="80" data-model="clue" placeholder="' + T('What you said\u2026') + '" value="' + esc(ui.clue != null ? ui.clue : mine) + '">' +
+          '<button class="cta" data-act="sendClue"' + dis(!(ui.clue != null ? ui.clue : mine).trim()) + '>' + (mine ? T('Change') : T('Save')) + '</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="clue-board">' +
+        '<div class="clue-count">' + T('{a} of {b} have answered', { a: done, b: live.length }) + '</div>' +
+        sc.clues.map((c) => {
+          const p = player(c.playerId);
+          if (!p) return '';
+          return '<div class="clue-row' + (c.text ? '' : ' waiting') + '">' + avatar(p, 'xs') +
+            '<span class="clue-name">' + esc(p.name) + '</span>' +
+            (c.text ? '<span class="clue-said">\u201c' + esc(c.text) + '\u201d</span>' : '<span class="clue-said hushed">' + T('still thinking\u2026') + '</span>') +
+          '</div>';
+        }).join('') +
+      '</div>' +
+      (state.me.isHost
+        ? '<div class="host-bar">' +
+            '<button class="cta" data-act="scaleToOrder">' + T('Everyone has said it \u2014 line them up') + '</button>' +
+            '<button class="cta ghost" data-act="scaleSkip">' + T('Different question') + '</button>' +
+            '<button class="cta ghost" data-act="scaleAskOpen">' + T('Ask your own') + '</button>' +
+          '</div>'
+        : '') +
+    '</div>';
+  }
+
+  // The working order lives on the client until it is locked, so a bro can shuffle the
+  // list as many times as they like without telling the room anything.
+  function workingOrder(sc) {
+    if (ui.orderRound !== sc.round || !ui.order) {
+      ui.orderRound = sc.round;
+      ui.order = (sc.myOrder || sc.shown).slice();
+    }
+    // A bro who joined or bowed out since we cached it: rebuild rather than show a stale line.
+    const live = sc.shown;
+    if (ui.order.length !== live.length || !ui.order.every((id) => live.includes(id))) {
+      ui.order = live.slice();
+    }
+    return ui.order;
+  }
+
+  // Up and down buttons rather than drag. Dragging a list on a phone fights the page
+  // scroll, and it has to work left-handed, one-thumbed and in right-to-left, where a
+  // drag reads backwards. Two buttons never do.
+  function scaleOrdering(sc) {
+    const order = workingOrder(sc);
+    const locked = sc.myLocked;
+    const r = state.room;
+    const clueOf = (id) => { const c = sc.clues.find((x) => x.playerId === id); return c ? c.text : null; };
+    return '<div class="scale-order">' +
+      // Held, not printed. The number is still the only secret in the game at this
+      // point, and this is the phase where everyone is head-down over a phone with a
+      // bro either side of them.
+      '<div class="my-num' + (ui.peeking ? ' open' : '') + '">' +
+        (ui.peeking ? T('Your number') + '<b>' + sc.myNumber + '</b>' : icon('hidden', 20) + T('Hold to see your number')) +
+        '<button class="num-peek" data-peek aria-label="' + T('Hold to see your number') + '"></button>' +
+      '</div>' +
+      // The list runs down the screen, so the two ends of the scale are labelled at the
+      // top and the bottom of it. Side by side they read as a left-to-right scale,
+      // which is the wrong axis and worse again in right-to-left.
+      '<div class="order-end top">' + T('Lowest') + ' \u00B7 1 \u2193</div>' +
+      '<div class="order-list' + (locked ? ' locked' : '') + '">' + order.map((id, i) => {
+        const p = player(id);
+        if (!p) return '';
+        const said = clueOf(id);
+        return '<div class="order-row' + (id === state.me.id ? ' me' : '') + '">' +
+          '<span class="order-pos">' + (i + 1) + '</span>' + avatar(p, 'xs') +
+          '<div class="order-who">' +
+            '<span class="order-name">' + esc(p.name) + (id === state.me.id ? ' <i class="you-tag">' + (ui.peeking ? T('you') + ' \u00B7 ' + sc.myNumber : T('you')) + '</i>' : '') + '</span>' +
+            (said ? '<span class="order-said">\u201c' + esc(said) + '\u201d</span>' : '<span class="order-said hushed">' + T('said nothing') + '</span>') +
+          '</div>' +
+          (locked ? '' : '<div class="order-moves">' +
+            '<button data-act="orderUp" data-id="' + id + '" aria-label="' + T('Move up') + '"' + dis(i === 0) + '>\u25B2</button>' +
+            '<button data-act="orderDown" data-id="' + id + '" aria-label="' + T('Move down') + '"' + dis(i === order.length - 1) + '>\u25BC</button>' +
+          '</div>') +
+        '</div>';
+      }).join('') + '</div>' +
+      '<div class="order-end bottom">' + T('Highest') + ' \u00B7 ' + sc.rangeMax + ' \u2191</div>' +
+      (locked
+        ? '<div class="locked-bar">' + icon('lock', 20) + T('Locked in') +
+            '<button data-act="scaleUnlock">' + T('Change it') + '</button></div>'
+        : '<button class="cta" data-act="scaleLock">' + T('Lock in my order') + '</button>') +
+      '<p class="lock-count">' + T('{a} of {b} locked in', { a: sc.lockedCount, b: sc.shown.length }) + '</p>' +
+      (state.me.isHost && !sc.shown.every((id) => sc.lockedIds.includes(id))
+        ? '<button class="cta ghost" data-act="scaleReveal">' + T('Reveal without waiting') + '</button>' : '') +
+    '</div>';
+  }
+
+  function scaleReveal(sc) {
+    const truth = sc.truth || [];
+    const shownCount = sc.revealed;
+    const all = shownCount >= truth.length;
+    return '<div class="scale-reveal">' +
+      '<p class="reveal-head">' + T('The real order, lowest first') + '</p>' +
+      '<div class="truth-list">' + truth.map((row, i) => {
+        const p = player(row.playerId);
+        if (!p) return '';
+        const open = i < shownCount;
+        return '<div class="truth-row' + (open ? ' open' : '') + '">' +
+          '<span class="truth-pos">' + (i + 1) + '</span>' +
+          (open ? avatar(p, 'xs') : '<span class="truth-blank"></span>') +
+          '<div class="truth-who">' +
+            '<span class="truth-name">' + (open ? esc(p.name) : '\u2026') + '</span>' +
+            (open && row.clue ? '<span class="truth-said">\u201c' + esc(row.clue) + '\u201d</span>' : '') +
+          '</div>' +
+          '<span class="truth-num">' + (open ? row.number : '?') + '</span>' +
+        '</div>';
+      }).join('') + '</div>' +
+      (state.me.isHost
+        ? '<div class="host-bar">' +
+            (all ? '' : '<button class="cta" data-act="scaleNext">' + T('Next one') + '</button>' +
+                        '<button class="cta ghost" data-act="scaleRevealAll">' + T('Show them all') + '</button>') +
+            (all ? '<button class="cta" data-act="scaleSummary">' + T('See the scores') + '</button>' : '') +
+          '</div>'
+        : (all ? waitingDots(T('Waiting for the host\u2026')) : '')) +
+    '</div>';
+  }
+
+  function scaleSummary(sc) {
+    const truth = (sc.truth || []).map((t) => t.playerId);
+    const guesses = sc.guesses || [];
+    const open = ui.openGuess;
+    const tag = (id) => {
+      if (!sc.tags) return '';
+      if (sc.tags.sharpest === id) return '<span class="round-tag sharp">' + T('read the room') + '</span>';
+      if (sc.tags.lost === id) return '<span class="round-tag lost">' + T('miles off') + '</span>';
+      return '';
+    };
+    return '<div class="scale-summary">' +
+      '<div class="board">' + guesses.slice().sort((a, b) => (b.score || 0) - (a.score || 0)).map((g) => {
+        const p = player(g.playerId);
+        if (!p) return '';
+        const isOpen = open === g.playerId;
+        return '<div class="guess-block">' +
+          '<button class="board-row tappable" data-act="openGuess" data-id="' + g.playerId + '">' +
+            avatar(p, 'xs') + '<span class="board-name">' + esc(p.name) + tag(g.playerId) + '</span>' +
+            '<span class="board-score">' + (g.score == null ? T('no lock') : (sc.scoring ? '+' + g.score : '\u2014')) + '</span>' +
+          '</button>' +
+          (isOpen && g.order
+            ? '<div class="guess-detail">' + g.order.map((id, i) => {
+                const q = player(id);
+                if (!q) return '';
+                const diff = Math.abs(i - truth.indexOf(id));
+                const cls = id === g.playerId ? 'self' : diff === 0 ? 'bang' : diff === 1 ? 'close' : 'off';
+                return '<span class="guess-chip ' + cls + '">' + (i + 1) + ' ' + esc(q.name) + '</span>';
+              }).join('') + '</div>'
+            : '') +
+        '</div>';
+      }).join('') + '</div>' +
+      (sc.scoring
+        ? '<h3 class="feed-title">' + T('Tonight so far') + '</h3>' +
+          '<div class="board">' + sc.total.map((row, i) => {
+            const p = player(row.playerId);
+            if (!p) return '';
+            return '<div class="board-row"><span class="board-rank">' + (i + 1) + '</span>' + avatar(p, 'xs') +
+              '<span class="board-name">' + esc(p.name) + '</span><span class="board-score">' + row.n + '</span></div>';
+          }).join('') + '</div>'
+        : '') +
+      (state.me.isHost
+        ? '<button class="cta" data-act="scaleAgain">' + T('Next question') + '</button>' +
+          '<button class="cta ghost" data-act="scaleEnd">' + T('Back to the games') + '</button>'
+        : waitingDots(T('Waiting for the host\u2026'))) +
+    '</div>';
+  }
+
+  function scaleScreen() {
+    const sc = state.scale;
+    const head = gameBand('scale', T('Number Scale'), [], muteButton());
+    let body;
+    if (sc.step === 'clues') body = (ui.asking && state.me.isHost ? scaleAskBox() : '') + scalePrompt(sc) + scaleClues(sc);
+    else if (sc.step === 'order') body = scalePrompt(sc) + scaleOrdering(sc);
+    else if (sc.step === 'reveal') body = scalePrompt(sc) + scaleReveal(sc);
+    else body = scaleSummary(sc);
+    return gameScreen('scale-screen', head, roundPill(sc.round) + body);
+  }
+
+  function scaleAskBox() {
+    return '<div class="ask-box card flat col" style="padding:12px 14px;gap:8px">' +
+      '<input class="field" type="text" maxlength="120" data-model="askQ" placeholder="' + T('Your question\u2026') + '" value="' + esc(ui.askQ || '') + '">' +
+      '<div class="row" style="gap:8px">' +
+        '<input class="field" type="text" maxlength="40" data-model="askLow" placeholder="' + T('1 means\u2026') + '" value="' + esc(ui.askLow || '') + '">' +
+        '<input class="field" type="text" maxlength="40" data-model="askHigh" placeholder="' + T('100 means\u2026') + '" value="' + esc(ui.askHigh || '') + '">' +
+      '</div>' +
+      '<div class="row" style="gap:8px">' +
+        '<button class="cta" data-act="scaleAsk"' + dis(!(ui.askQ || '').trim()) + '>' + T('Ask it') + '</button>' +
+        '<button class="cta ghost" data-act="askClose">' + T('Cancel') + '</button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function moveInOrder(id, by) {
+    const list = ui.order;
+    if (!list) return;
+    const i = list.indexOf(id);
+    const j = i + by;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    list[i] = list[j];
+    list[j] = id;
+    Sound.play('move');
+    render();
+  }
+
   // ---------- render ----------
 
   function screenHtml() {
@@ -1799,6 +2296,8 @@
     if (stage === 'hearts' && state.hearts) return heartsScreen();
     if (stage === 'whoami' && state.whoami) return whoamiScreen();
     if (stage === 'likely' && state.likely) return likelyScreen();
+    if (stage === 'gotcha' && state.gotcha) return gotchaScreen();
+    if (stage === 'scale' && state.scale) return scaleScreen();
     if (ui.teamsOpen && state.me.isHost && state.room.game === 'charades') return teamsScreen();
     return lobbyScreen();
   }
@@ -2079,7 +2578,56 @@
     likelyNext() { send('likelyNext'); },
     likelyAgain() { send('likelyAgain'); },
     askOpen() { ui.asking = true; render(); },
-    askClose() { ui.asking = false; ui.ask = ''; render(); },
+    askClose() { ui.asking = false; ui.ask = ''; ui.askQ = ''; ui.askLow = ''; ui.askHigh = ''; render(); },
+
+    // don't get got
+    gotchaCount(el) { send('setGotchaCount', { count: Number(el.dataset.count) }); },
+    gotchaLevel(el) { send('toggleGotchaLevel', { level: el.dataset.level }); },
+    gotchaReveal() { send('setGotchaReveal', { on: !state.room.settings.gotchaRevealNow }); },
+    gotchaAutoEnd() { send('setGotchaAutoEnd', { on: !state.room.settings.gotchaAutoEnd }); },
+    missionDone() { ui.peeking = false; send('missionDone'); },
+    bustedOpen() { ui.busted = true; ui.peeking = false; render(); },
+    bustedClose() { ui.busted = false; render(); },
+    missionCaught(el) { ui.busted = false; ui.peeking = false; send('missionCaught', { byId: el.dataset.who || null }); },
+    missionUndo() { send('missionUndo'); },
+    missionReroll() { ui.peeking = false; send('missionReroll'); },
+    gotchaEnd() { if (!confirmTap('gotchaend')) return; send('gotchaEnd'); },
+    gotchaAgain() { send('gotchaAgain'); },
+
+    // number scale
+    scaleMax(el) { send('setScaleMax', { max: Number(el.dataset.max) }); },
+    scaleCat(el) { send('toggleScaleCat', { cat: el.dataset.cat }); },
+    scaleScoring() { send('setScaleScoring', { on: !state.room.settings.scaleScoring }); },
+    sendClue() {
+      const text = (ui.clue != null ? ui.clue : (state.scale ? state.scale.myClue : '')).trim();
+      if (!text) return;
+      ui.clue = null;
+      send('scaleClue', { text });
+    },
+    scaleToOrder() { send('scaleToOrder'); },
+    scaleSkip() { ui.clue = null; send('scaleSkip'); },
+    scaleAskOpen() { ui.asking = true; render(); },
+    scaleAsk() {
+      const text = (ui.askQ || '').trim();
+      if (!text) return;
+      ui.asking = false; ui.clue = null;
+      const low = (ui.askLow || '').trim();
+      const high = (ui.askHigh || '').trim();
+      ui.askQ = ''; ui.askLow = ''; ui.askHigh = '';
+      send('scaleAsk', { text, low, high });
+    },
+    // Reordering is local until it is locked, so these two never touch the server.
+    orderUp(el) { moveInOrder(el.dataset.id, -1); },
+    orderDown(el) { moveInOrder(el.dataset.id, 1); },
+    scaleLock() { send('scaleLock', { order: (ui.order || []).slice() }); },
+    scaleUnlock() { send('scaleUnlock'); },
+    scaleReveal() { if (!confirmTap('screveal')) return; send('scaleReveal'); },
+    scaleNext() { send('scaleNext'); },
+    scaleRevealAll() { send('scaleRevealAll'); },
+    scaleSummary() { send('scaleSummary'); },
+    scaleAgain() { ui.openGuess = null; ui.clue = null; send('scaleAgain'); },
+    scaleEnd() { send('scaleEnd'); },
+    openGuess(el) { ui.openGuess = ui.openGuess === el.dataset.id ? null : el.dataset.id; render(); },
     async likelyAsk() {
       const text = ui.ask.trim();
       if (!text) return;
@@ -2303,9 +2851,16 @@
     if (e.target.hasAttribute && e.target.hasAttribute('data-peek')) stopPeek();
   });
 
-  // Hold to peek (Imposter)
+  // Hold to peek. Three games hide something on the owner's own screen: the imposter's
+  // word, a secret mission and a secret number. All of them are read the same way, so a
+  // bro learns the gesture once.
   function startPeek() {
-    if (!state || !state.imposter || !state.imposter.playing) return;
+    if (!state) return;
+    const stage = state.room.stage;
+    const ok = (stage === 'imposter' && state.imposter && state.imposter.playing)
+      || (stage === 'gotcha' && state.gotcha && state.gotcha.step === 'play')
+      || (stage === 'scale' && state.scale);
+    if (!ok) return;
     if (!ui.peeking) {
       ui.peeking = true;
       render();

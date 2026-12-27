@@ -3,6 +3,8 @@
 const crypto = require('crypto');
 const { ALL_WORDS, CHARADES_WORDS } = require('./words');
 const { ALL_QUESTIONS, CATEGORIES, ADULT: ADULT_CAT } = require('./questions');
+const { ALL_MISSIONS, DIFFICULTIES } = require('./missions');
+const { ALL_PROMPTS, CATEGORIES: SCALE_CATEGORIES } = require('./scale-prompts');
 const { CHARACTERS } = require('./characters');
 const CHARACTER_IDS = new Set(CHARACTERS.map((c) => c.id));
 
@@ -31,7 +33,14 @@ const MAX_QUESTION = 90;
 // right is worth more than being quick, so a fast guess never beats a slow answer.
 const IDLE_ROOM_MS = 6 * 60 * 60 * 1000;
 const CODE_CHARS = '0123456789';
-const GAMES = ['imposter', 'charades', 'hearts', 'whoami', 'likely'];
+const GAMES = ['imposter', 'charades', 'hearts', 'whoami', 'likely', 'gotcha', 'scale'];
+
+const GOTCHA_REROLLS = 1;       // one free swap, for a mission the room cannot host
+const GOTCHA_UNDO_MS = 5000;    // the misclick window
+const SCALE_EXACT = 10;         // dead on
+const SCALE_NEAR = 5;           // one place out
+const SCALE_PERFECT = 15;       // everyone else exactly right
+const SCALE_CLUE_MAX = 80;
 const SUITS = ['H', 'D', 'C', 'S'];
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 
@@ -48,6 +57,67 @@ class GameError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+// Unique secret numbers for one round of Number Scale.
+//
+// Spacing them out is the whole trick. Two people on 51 and 52 cannot be ordered by
+// anyone, however good their answers were, so the round stops being a game of reading
+// people and becomes a coin toss. We ask for a gap and relax it only if the range is
+// genuinely too tight to hold one.
+function drawNumbers(count, max, rnd) {
+  const rand = rnd || Math.random;
+  const gaps = max >= 100 ? [5, 3, 1] : [1];
+  for (const gap of gaps) {
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const picked = [];
+      let ok = true;
+      for (let i = 0; i < count; i++) {
+        let found = null;
+        for (let tries = 0; tries < 80 && found == null; tries++) {
+          const n = 1 + Math.floor(rand() * max);
+          if (picked.every((v) => Math.abs(v - n) >= gap)) found = n;
+        }
+        if (found == null) { ok = false; break; }
+        picked.push(found);
+      }
+      if (ok && picked.length === count) return picked;
+    }
+  }
+  // Last resort: a clean spread across the range. Never return a short list.
+  const step = Math.max(1, Math.floor(max / Math.max(1, count)));
+  const out = [];
+  for (let i = 0; i < count; i++) out.push(Math.min(max, 1 + i * step));
+  return out;
+}
+
+// What one bro's ordering was worth.
+//
+// A player is not scored on where they put themselves: they know their own number, so
+// it would be free marks and would scale with nothing. Exact placing pays most, one
+// out still pays, and getting everyone else exactly right pays a bonus on top.
+function scoreGuess(guess, truth, meId) {
+  const rankOf = (list) => {
+    const m = new Map();
+    list.forEach((id, i) => m.set(id, i));
+    return m;
+  };
+  const g = rankOf(guess);
+  const t = rankOf(truth);
+  let points = 0;
+  let error = 0;
+  let exact = 0;
+  let judged = 0;
+  for (const id of truth) {
+    if (id === meId) continue;
+    if (!g.has(id)) continue;
+    judged += 1;
+    const diff = Math.abs(g.get(id) - t.get(id));
+    error += diff;
+    if (diff === 0) { points += SCALE_EXACT; exact += 1; } else if (diff === 1) points += SCALE_NEAR;
+  }
+  if (judged > 0 && exact === judged) points += SCALE_PERFECT;
+  return { points, error, exact, judged };
 }
 
 function clampInt(value, min, max, fallback) {
@@ -183,6 +253,8 @@ function createStore(opts = {}) {
       stage: 'lobby',
       settings: { imposters: 1, teamCount: 2, turnSeconds: 60, deck: 'full', decks: 1, table: 'messy',
         likelyRounds: 10, likelyCat: 'Mixed', likelySelf: false, likelyVoters: true, likelySeconds: 15,
+        gotchaPerPlayer: 3, gotchaLevels: [], gotchaRevealNow: true, gotchaAutoEnd: true,
+        scaleMax: 100, scaleCats: [], scaleScoring: true,
         lang: LANGS.includes(lang) ? lang : 'en' },
       players: [],
       // Bros who tapped "sit this one out". They stay in the room and in the player
@@ -192,12 +264,16 @@ function createStore(opts = {}) {
       imposterScore: { crew: 0, imposters: 0 },
       usedWordKeys: new Set(),
       usedQuestionIds: new Set(),
+      usedMissionIds: new Set(),
+      usedPromptIds: new Set(),
       playStart: null, playGame: null, playPlayers: 0, lastGame: null,
       charades: null,
       hearts: null,
       heartsWins: {},
       whoami: null,
       likely: null,
+      gotcha: null,
+      scale: null,
       timers: {},
       touchedAt: now(),
     };
@@ -321,6 +397,25 @@ function createStore(opts = {}) {
         const keep = current && current !== playerId ? he.order.indexOf(current) : -1;
         he.turn = keep >= 0 ? keep : he.turn % he.order.length;
       } else he.turn = 0;
+    }
+    const gt = room.gotcha;
+    if (gt && gt.step === 'play') {
+      delete gt.active[playerId];
+      if (!playing(room).length) finishGotcha(room);
+    }
+    const sc = room.scale;
+    if (sc) {
+      delete sc.numbers[playerId];
+      delete sc.clues[playerId];
+      delete sc.locked[playerId];
+      delete sc.orders[playerId];
+      // Everyone else ordered a line this bro was standing in. Take them out of the
+      // guesses too, or the scoring compares against a line that no longer exists.
+      for (const id of Object.keys(sc.orders)) sc.orders[id] = sc.orders[id].filter((x) => x !== playerId);
+      for (const id of Object.keys(sc.shown)) sc.shown[id] = sc.shown[id].filter((x) => x !== playerId);
+      if (playing(room).length < 3 && sc.step !== 'over') { sc.step = 'over'; endPlay(room); }
+      else if (sc.step === 'clues') maybeCloseClues(room);
+      else if (sc.step === 'order') maybeCloseOrdering(room);
     }
     const lk = room.likely;
     if (lk) {
@@ -840,6 +935,8 @@ function createStore(opts = {}) {
     room.hearts = null;
     room.whoami = null;
     room.likely = null;
+    room.gotcha = null;
+    room.scale = null;
   }
 
   // ---------- Most Likely To ----------
@@ -1040,6 +1137,256 @@ function createStore(opts = {}) {
     return lk;
   }
 
+  // ================= Don't Get Got =================
+  //
+  // The odd one out in this app: there is no shared clock and no turn order. The
+  // game sits in the background of an evening while people talk to each other, and
+  // the phone only holds the secret and takes the two confessions.
+
+  function gotchaPool(room) {
+    const gt = room.gotcha;
+    const picked = gt.difficulties.length ? gt.difficulties : DIFFICULTIES;
+    const all = ALL_MISSIONS.filter((m) => picked.includes(m.difficulty));
+    const fresh = all.filter((m) => !room.usedMissionIds.has(m.id));
+    // Never leave a bro staring at an empty card: once the chosen levels are spent,
+    // start them over rather than stop a game people are enjoying.
+    if (fresh.length) return fresh;
+    room.usedMissionIds.clear();
+    return all;
+  }
+
+  function dealMission(room, playerId) {
+    const pool = gotchaPool(room);
+    if (!pool.length) return null;
+    const m = pool[randInt(pool.length)];
+    room.usedMissionIds.add(m.id);
+    const mission = {
+      id: newId(), missionId: m.id, text: m.text, textHe: m.textHe,
+      difficulty: m.difficulty, difficultyHe: m.difficultyHe,
+    };
+    room.gotcha.active[playerId] = mission;
+    return mission;
+  }
+
+  function startGotcha(room) {
+    if (playing(room).length < 3) throw new GameError('Don\u2019t Get Got needs at least 3 bros');
+    const st = room.settings;
+    room.stage = 'gotcha';
+    room.gotcha = {
+      step: 'play',
+      perPlayer: clampInt(st.gotchaPerPlayer, 1, 5, 3),
+      revealNow: st.gotchaRevealNow !== false,
+      difficulties: (Array.isArray(st.gotchaLevels) ? st.gotchaLevels : []).filter((d) => DIFFICULTIES.includes(d)),
+      autoEnd: st.gotchaAutoEnd !== false,
+      active: {}, done: {}, caught: {}, catches: {}, rerolls: {},
+      feed: [],
+      winnerId: null,
+    };
+    for (const p of playing(room)) {
+      room.gotcha.done[p.id] = 0;
+      room.gotcha.caught[p.id] = 0;
+      room.gotcha.catches[p.id] = 0;
+      room.gotcha.rerolls[p.id] = GOTCHA_REROLLS;
+      dealMission(room, p.id);
+    }
+  }
+
+  function gotchaLog(room, entry) {
+    const gt = room.gotcha;
+    gt.feed.unshift({ id: newId(), at: now(), ...entry });
+    if (gt.feed.length > 60) gt.feed.length = 60;
+  }
+
+  // Finish the active mission one way or the other, then deal the next one.
+  function resolveMission(room, me, ok, caughtById) {
+    const gt = requireGotcha(room, ['play']);
+    const mission = gt.active[me.id];
+    if (!mission) throw new GameError('No mission to close');
+    if (ok) gt.done[me.id] = (gt.done[me.id] || 0) + 1;
+    else gt.caught[me.id] = (gt.caught[me.id] || 0) + 1;
+    if (!ok && caughtById && caughtById !== me.id && room.players.some((p) => p.id === caughtById)) {
+      gt.catches[caughtById] = (gt.catches[caughtById] || 0) + 1;
+    } else {
+      caughtById = null;
+    }
+    delete gt.active[me.id];
+    const next = dealMission(room, me.id);
+    gotchaLog(room, {
+      type: ok ? 'done' : 'caught',
+      actorId: me.id,
+      byId: caughtById,
+      // Kept on the entry either way; view() decides who may read it and when.
+      text: mission.text, textHe: mission.textHe, difficulty: mission.difficulty,
+      mission,                                   // so an undo can hand it straight back
+      drewId: next ? next.missionId : null,
+    });
+    if (gt.autoEnd && gt.done[me.id] >= gt.perPlayer) {
+      gt.winnerId = me.id;
+      finishGotcha(room);
+    }
+  }
+
+  // The misclick window. Five seconds is enough to catch a fat thumb and short
+  // enough that nobody can quietly un-lose a mission after being told off.
+  function undoGotcha(room, me) {
+    const gt = requireGotcha(room, ['play']);
+    const i = gt.feed.findIndex((e) => e.actorId === me.id);
+    const entry = gt.feed[i];
+    if (!entry || now() - entry.at > GOTCHA_UNDO_MS) throw new GameError('Too late to undo that');
+    if (entry.type === 'done') gt.done[me.id] = Math.max(0, (gt.done[me.id] || 0) - 1);
+    else gt.caught[me.id] = Math.max(0, (gt.caught[me.id] || 0) - 1);
+    if (entry.byId) gt.catches[entry.byId] = Math.max(0, (gt.catches[entry.byId] || 0) - 1);
+    if (entry.drewId) room.usedMissionIds.delete(entry.drewId);
+    gt.active[me.id] = entry.mission;
+    gt.feed.splice(i, 1);
+  }
+
+  function gotchaBoard(room) {
+    return playing(room).map((p) => ({
+      playerId: p.id,
+      done: room.gotcha.done[p.id] || 0,
+      caught: room.gotcha.caught[p.id] || 0,
+      catches: room.gotcha.catches[p.id] || 0,
+      score: (room.gotcha.done[p.id] || 0) + (room.gotcha.catches[p.id] || 0),
+    })).sort((a, b) => b.score - a.score || b.done - a.done || a.caught - b.caught);
+  }
+
+  function finishGotcha(room) {
+    const gt = room.gotcha;
+    gt.step = 'over';
+    gt.board = gotchaBoard(room);
+    if (!gt.winnerId && gt.board.length && gt.board[0].score > 0) gt.winnerId = gt.board[0].playerId;
+    endPlay(room);
+  }
+
+  function requireGotcha(room, steps) {
+    const gt = room.gotcha;
+    if (room.stage !== 'gotcha' || !gt) throw new GameError('No Don\u2019t Get Got game is running');
+    if (steps && !steps.includes(gt.step)) throw new GameError('Not now');
+    return gt;
+  }
+
+  // ================= Number Scale =================
+
+  function scalePool(room) {
+    const sc = room.scale;
+    const chosen = (sc ? sc.cats : []).filter((c) => SCALE_CATEGORIES.includes(c));
+    const all = chosen.length
+      ? ALL_PROMPTS.filter((p) => chosen.includes(p.category))
+      : ALL_PROMPTS;
+    const fresh = all.filter((p) => !room.usedPromptIds.has(p.id));
+    if (fresh.length) return fresh;
+    room.usedPromptIds.clear();
+    return all;
+  }
+
+  function pickPrompt(room) {
+    const pool = scalePool(room);
+    if (!pool.length) return null;
+    const p = pool[randInt(pool.length)];
+    room.usedPromptIds.add(p.id);
+    return p;
+  }
+
+  function startScale(room) {
+    if (playing(room).length < 3) throw new GameError('Number Scale needs at least 3 bros');
+    const st = room.settings;
+    room.stage = 'scale';
+    room.scale = {
+      step: 'clues',
+      round: 0,
+      rangeMax: st.scaleMax === 10 ? 10 : 100,
+      cats: Array.isArray(st.scaleCats) ? st.scaleCats.slice() : [],
+      scoring: st.scaleScoring !== false,
+      prompt: null, custom: false,
+      numbers: {}, clues: {}, orders: {}, locked: {}, shown: {},
+      revealed: 0,
+      roundScore: {}, error: {}, total: {},
+      tags: null,
+    };
+    for (const p of playing(room)) room.scale.total[p.id] = 0;
+    newScaleRound(room);
+  }
+
+  function newScaleRound(room) {
+    const sc = room.scale;
+    const ids = playing(room).map((p) => p.id);
+    sc.round += 1;
+    sc.step = 'clues';
+    sc.prompt = pickPrompt(room);
+    sc.custom = false;
+    sc.numbers = {};
+    sc.clues = {};
+    sc.orders = {};
+    sc.locked = {};
+    sc.shown = {};
+    sc.revealed = 0;
+    sc.roundScore = {};
+    sc.error = {};
+    sc.tags = null;
+    const drawn = drawNumbers(ids.length, sc.rangeMax, random);
+    ids.forEach((id, i) => { sc.numbers[id] = drawn[i]; });
+    // Everyone sorts a differently shuffled list, so the order it arrives in cannot
+    // hint at anything: not the real numbers, not who typed first.
+    for (const id of ids) sc.shown[id] = shuffle(ids.slice());
+  }
+
+  function scaleTrueOrder(room) {
+    const sc = room.scale;
+    return playing(room).map((p) => p.id)
+      .filter((id) => sc.numbers[id] != null)
+      .sort((a, b) => sc.numbers[a] - sc.numbers[b]);
+  }
+
+  function maybeCloseClues(room) {
+    const sc = room.scale;
+    if (sc.step !== 'clues') return;
+    if (playing(room).every((p) => sc.clues[p.id])) toOrdering(room);
+  }
+
+  function toOrdering(room) {
+    const sc = room.scale;
+    sc.step = 'order';
+  }
+
+  function maybeCloseOrdering(room) {
+    const sc = room.scale;
+    if (sc.step !== 'order') return;
+    if (playing(room).every((p) => sc.locked[p.id])) revealScale(room);
+  }
+
+  function revealScale(room) {
+    const sc = room.scale;
+    sc.step = 'reveal';
+    sc.revealed = 0;
+    const truth = scaleTrueOrder(room);
+    for (const p of playing(room)) {
+      const guess = sc.orders[p.id];
+      // No lock, no score. Nothing is taken away either: they simply sat the maths out.
+      if (!guess || !sc.locked[p.id]) { sc.roundScore[p.id] = null; sc.error[p.id] = null; continue; }
+      const r = scoreGuess(guess, truth, p.id);
+      sc.roundScore[p.id] = sc.scoring ? r.points : 0;
+      sc.error[p.id] = r.error;
+      if (sc.scoring) sc.total[p.id] = (sc.total[p.id] || 0) + r.points;
+    }
+    const scored = playing(room).filter((p) => sc.error[p.id] != null);
+    if (scored.length > 1) {
+      const best = scored.reduce((a, b) => (sc.error[b.id] < sc.error[a.id] ? b : a));
+      const worst = scored.reduce((a, b) => (sc.error[b.id] > sc.error[a.id] ? b : a));
+      sc.tags = {
+        sharpest: sc.error[best.id] < sc.error[worst.id] ? best.id : null,
+        lost: sc.error[worst.id] > sc.error[best.id] ? worst.id : null,
+      };
+    }
+  }
+
+  function requireScale(room, steps) {
+    const sc = room.scale;
+    if (room.stage !== 'scale' || !sc) throw new GameError('No Number Scale game is running');
+    if (steps && !steps.includes(sc.step)) throw new GameError('Not now');
+    return sc;
+  }
+
   // ---------- actions ----------
 
   const HANDLERS = {
@@ -1190,6 +1537,8 @@ function createStore(opts = {}) {
       else if (room.game === 'charades') startCharades(room);
       else if (room.game === 'hearts') startHearts(room);
       else if (room.game === 'likely') startLikely(room);
+      else if (room.game === 'gotcha') startGotcha(room);
+      else if (room.game === 'scale') startScale(room);
       else startWhoami(room);
     } },
     toLobby: { host: true, fn(room) {
@@ -1314,6 +1663,133 @@ function createStore(opts = {}) {
       startLikely(room);
     } },
 
+
+    // don't get got
+    setGotchaCount: { host: true, fn(room, me, a) {
+      if (room.stage !== 'lobby') throw new GameError('Change this in the lobby');
+      room.settings.gotchaPerPlayer = clampInt(a.count, 1, 5, 3);
+    } },
+    toggleGotchaLevel: { host: true, fn(room, me, a) {
+      if (room.stage !== 'lobby') throw new GameError('Change this in the lobby');
+      if (!DIFFICULTIES.includes(a.level)) throw new GameError('Unknown level');
+      const on = room.settings.gotchaLevels || [];
+      room.settings.gotchaLevels = on.includes(a.level) ? on.filter((d) => d !== a.level) : on.concat([a.level]);
+    } },
+    setGotchaReveal: { host: true, fn(room, me, a) {
+      if (room.stage !== 'lobby') throw new GameError('Change this in the lobby');
+      room.settings.gotchaRevealNow = !!a.on;
+    } },
+    setGotchaAutoEnd: { host: true, fn(room, me, a) {
+      if (room.stage !== 'lobby') throw new GameError('Change this in the lobby');
+      room.settings.gotchaAutoEnd = !!a.on;
+    } },
+    missionDone: { fn(room, me) { resolveMission(room, me, true, null); } },
+    missionCaught: { fn(room, me, a) { resolveMission(room, me, false, a.byId || null); } },
+    missionUndo: { fn(room, me) { undoGotcha(room, me); } },
+    missionReroll: { fn(room, me) {
+      const gt = requireGotcha(room, ['play']);
+      if ((gt.rerolls[me.id] || 0) <= 0) throw new GameError('No swaps left');
+      if (!gt.active[me.id]) throw new GameError('No mission to swap');
+      gt.rerolls[me.id] -= 1;
+      // The old one stays marked used: a swapped mission should not come back later
+      // in the same room, or the swap buys nothing.
+      dealMission(room, me.id);
+    } },
+    gotchaEnd: { host: true, fn(room) { requireGotcha(room, ['play']); finishGotcha(room); } },
+    gotchaAgain: { host: true, fn(room) { requireGotcha(room, ['over']); startGotcha(room); } },
+
+    // number scale
+    setScaleMax: { host: true, fn(room, me, a) {
+      if (room.stage !== 'lobby') throw new GameError('Change this in the lobby');
+      room.settings.scaleMax = Number(a.max) === 10 ? 10 : 100;
+    } },
+    toggleScaleCat: { host: true, fn(room, me, a) {
+      if (room.stage !== 'lobby') throw new GameError('Change this in the lobby');
+      if (!SCALE_CATEGORIES.includes(a.cat)) throw new GameError('Unknown category');
+      const on = room.settings.scaleCats || [];
+      room.settings.scaleCats = on.includes(a.cat) ? on.filter((c) => c !== a.cat) : on.concat([a.cat]);
+    } },
+    setScaleScoring: { host: true, fn(room, me, a) {
+      if (room.stage !== 'lobby') throw new GameError('Change this in the lobby');
+      room.settings.scaleScoring = !!a.on;
+    } },
+    scaleClue: { fn(room, me, a) {
+      const sc = requireScale(room, ['clues']);
+      const text = cleanText(a.text, SCALE_CLUE_MAX);
+      if (!text) throw new GameError('Write what you said out loud');
+      sc.clues[me.id] = text;
+      maybeCloseClues(room);
+    } },
+    scaleToOrder: { host: true, fn(room) {
+      const sc = requireScale(room, ['clues']);
+      // The host can move on without everyone typing: somebody always forgets. Their
+      // card still appears in the list so the positions do not shift.
+      if (!Object.keys(sc.clues).length) throw new GameError('Nobody has written anything yet');
+      toOrdering(room);
+    } },
+    scaleOrder: { fn(room, me, a) {
+      const sc = requireScale(room, ['order']);
+      if (sc.locked[me.id]) throw new GameError('You already locked that in');
+      const ids = playing(room).map((p) => p.id);
+      const given = Array.isArray(a.order) ? a.order.filter((id) => ids.includes(id)) : [];
+      if (new Set(given).size !== ids.length) throw new GameError('Put everyone in the line first');
+      sc.orders[me.id] = given;
+    } },
+    scaleLock: { fn(room, me, a) {
+      const sc = requireScale(room, ['order']);
+      const ids = playing(room).map((p) => p.id);
+      const given = Array.isArray(a.order) ? a.order.filter((id) => ids.includes(id)) : [];
+      if (new Set(given).size !== ids.length) throw new GameError('Put everyone in the line first');
+      sc.orders[me.id] = given;
+      sc.locked[me.id] = true;
+      maybeCloseOrdering(room);
+    } },
+    scaleUnlock: { fn(room, me) {
+      const sc = requireScale(room, ['order']);
+      sc.locked[me.id] = false;
+    } },
+    scaleReveal: { host: true, fn(room) { requireScale(room, ['order']); revealScale(room); } },
+    scaleNext: { host: true, fn(room) {
+      const sc = requireScale(room, ['reveal']);
+      const truth = scaleTrueOrder(room);
+      if (sc.revealed < truth.length) sc.revealed += 1;
+      else sc.step = 'summary';
+    } },
+    scaleRevealAll: { host: true, fn(room) {
+      const sc = requireScale(room, ['reveal']);
+      sc.revealed = scaleTrueOrder(room).length;
+    } },
+    scaleSummary: { host: true, fn(room) {
+      const sc = requireScale(room, ['reveal']);
+      sc.revealed = scaleTrueOrder(room).length;
+      sc.step = 'summary';
+    } },
+    scaleAgain: { host: true, fn(room) {
+      requireScale(room, ['summary']);
+      newScaleRound(room);
+    } },
+    scaleSkip: { host: true, fn(room) {
+      const sc = requireScale(room, ['clues']);
+      // A prompt the room does not like, swapped before anyone has committed to it.
+      sc.prompt = pickPrompt(room);
+      sc.custom = false;
+      sc.clues = {};
+    } },
+    scaleAsk: { host: true, fn(room, me, a) {
+      const sc = requireScale(room, ['clues']);
+      const q = cleanText(a.text, 120);
+      if (!q) throw new GameError('Write a question first');
+      sc.prompt = { id: 'custom', category: null, categoryHe: null, question: q, questionHe: q,
+        low: cleanText(a.low, 40) || 'tame', lowHe: cleanText(a.low, 40) || '\u05e8\u05d2\u05d5\u05e2',
+        high: cleanText(a.high, 40) || 'unhinged', highHe: cleanText(a.high, 40) || '\u05d4\u05d6\u05d5\u05d9' };
+      sc.custom = true;
+      sc.clues = {};
+    } },
+    scaleEnd: { host: true, fn(room) {
+      const sc = requireScale(room, ['clues', 'order', 'reveal', 'summary']);
+      sc.step = 'over';
+      endPlay(room);
+    } },
 
     // charades
     startTurn: { fn(room, me) {
@@ -1687,6 +2163,82 @@ function createStore(opts = {}) {
       };
     }
 
+    const gt = room.gotcha;
+    if (room.stage === 'gotcha' && gt) {
+      const mine = gt.active[me.id] || null;
+      const shown = (e) => gt.revealNow || gt.step === 'over';
+      out.gotcha = {
+        step: gt.step,
+        perPlayer: gt.perPlayer,
+        revealNow: gt.revealNow,
+        autoEnd: gt.autoEnd,
+        // THE SECRET. Only ever the asking phone's own mission: another bro's live
+        // mission is the one thing this game must never hand over, because knowing it
+        // is exactly how you avoid being got.
+        mission: mine ? { text: mine.text, textHe: mine.textHe, difficulty: mine.difficulty, difficultyHe: mine.difficultyHe } : null,
+        rerolls: gt.rerolls[me.id] || 0,
+        myDone: gt.done[me.id] || 0,
+        myCaught: gt.caught[me.id] || 0,
+        myCatches: gt.catches[me.id] || 0,
+        board: gotchaBoard(room),
+        // An entry a bro can still take back, so only their own and only in the window.
+        undoable: (() => {
+          const e = gt.feed.find((x) => x.actorId === me.id);
+          return e && now() - e.at <= GOTCHA_UNDO_MS ? { id: e.id, until: e.at + GOTCHA_UNDO_MS, type: e.type } : null;
+        })(),
+        feed: gt.feed.map((e) => ({
+          id: e.id, type: e.type, actorId: e.actorId, byId: e.byId || null, at: e.at,
+          difficulty: e.difficulty,
+          // Held back until the end when the host chose to save it all for the summary.
+          text: shown(e) ? e.text : null,
+          textHe: shown(e) ? e.textHe : null,
+        })),
+        winnerId: gt.step === 'over' ? gt.winnerId : null,
+      };
+    }
+    const sc = room.scale;
+    if (room.stage === 'scale' && sc) {
+      const open = sc.step === 'reveal' || sc.step === 'summary' || sc.step === 'over';
+      const ids = playing(room).map((p) => p.id);
+      const truth = open ? scaleTrueOrder(room) : [];
+      out.scale = {
+        step: sc.step,
+        round: sc.round,
+        rangeMax: sc.rangeMax,
+        scoring: sc.scoring,
+        custom: sc.custom,
+        prompt: sc.prompt ? {
+          question: sc.prompt.question, questionHe: sc.prompt.questionHe,
+          low: sc.prompt.low, lowHe: sc.prompt.lowHe,
+          high: sc.prompt.high, highHe: sc.prompt.highHe,
+          category: sc.prompt.category, categoryHe: sc.prompt.categoryHe,
+        } : null,
+        // THE SECRET, part one: your own number, nobody else's, until the reveal.
+        myNumber: sc.numbers[me.id] != null ? sc.numbers[me.id] : null,
+        myClue: sc.clues[me.id] || '',
+        // The clue board is public on purpose: it is the shared memory of what was
+        // said out loud. The numbers behind the clues are not.
+        clues: ids.map((id) => ({ playerId: id, text: sc.clues[id] || null })),
+        // THE SECRET, part two: nobody sees another bro's ordering before the reveal.
+        myOrder: sc.orders[me.id] || null,
+        myLocked: !!sc.locked[me.id],
+        shown: sc.shown[me.id] || ids,
+        lockedCount: ids.filter((id) => sc.locked[id]).length,
+        lockedIds: ids.filter((id) => sc.locked[id]),
+        total: ids.map((id) => ({ playerId: id, n: sc.total[id] || 0 }))
+          .sort((a, b) => b.n - a.n),
+        revealed: sc.revealed,
+        truth: open ? truth.map((id) => ({ playerId: id, number: sc.numbers[id], clue: sc.clues[id] || null })) : null,
+        guesses: open ? ids.map((id) => ({
+          playerId: id,
+          order: sc.orders[id] || null,
+          locked: !!sc.locked[id],
+          score: sc.roundScore[id] == null ? null : sc.roundScore[id],
+          error: sc.error[id] == null ? null : sc.error[id],
+        })) : null,
+        tags: open ? sc.tags : null,
+      };
+    }
     const lk = room.likely;
     if (room.stage === 'likely' && lk) {
       const voted = Object.keys(lk.votes).filter((id) => exists.has(id));
@@ -1732,4 +2284,4 @@ function createStore(opts = {}) {
   };
 }
 
-module.exports = { createStore, GameError, TEAMS, GAMES, MAX_PLAYERS, WORDS_PER_PLAYER, PEOPLE_PER_PLAYER, TALK_PER_PLAYER_MS, COUNTDOWN_MS };
+module.exports = { createStore, GameError, TEAMS, GAMES, drawNumbers, scoreGuess, DIFFICULTIES, SCALE_CATEGORIES, MAX_PLAYERS, WORDS_PER_PLAYER, PEOPLE_PER_PLAYER, TALK_PER_PLAYER_MS, COUNTDOWN_MS };
