@@ -1,4 +1,4 @@
-# BrozGamez
+# Bros
 
 Live party games for a group. Everyone plays from their own phone: the host creates a room, friends join with a 4-digit code, and the host picks the game.
 
@@ -56,7 +56,6 @@ server/
   index.js   HTTP server: static files, JSON API, live updates (SSE), Guess Who photos
   rooms.js   rooms, players, rules for all four games, what each phone may see
   words.js   Imposter word bank (category → words) and Charades extras, each in English and Hebrew
-  trivia-questions.js  390 Trivia questions in 13 categories, each with four answers, in English and Hebrew
 public/
   index.html, styles.css   Sticker Pop design
   app.js     all screens; re-renders from the server's state
@@ -86,10 +85,9 @@ test/
 
 ## Limits and next steps
 
-- **Trivia**: the same question and the same four answers land on every phone. Tap one before the clock runs out. 1,000 points a question — 500 for getting it right and up to 500 more for the clock you had left, so a wrong answer scores nothing however fast it was. 390 questions across 13 categories, standings after every question, and a podium with a few prizes nobody asked for at the end.
-
 - 12 players per room; as many Charades words as you like (five each is the nudge) and 5 Guess Who people per player; 1–3 imposters; 2–4 teams.
-- Both Trivia and Most Likely To have an **18+ category**. It is opt-in: the host has to pick it by name, and it never turns up in the default mix.
+- Most Likely To has an **18+ category**. It is opt-in: the host has to pick it by name, and it never turns up in the default mix.
+- **Had enough of a game?** Tap *Sit this one out* and you drop to a waiting screen while the others finish. You stay in the room and you are back in for the next game.
 - Rooms are in memory and close after 6 hours with nobody connected.
 - Fonts load from Google Fonts. Self-host them if you want the app to work fully offline.
 - Ideas: renaming teams, more word packs, and persisting rooms in Redis so you can run more than one server.

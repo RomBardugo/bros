@@ -192,4 +192,7 @@ for (const category of CATEGORIES) {
   });
 }
 
-module.exports = { QUESTION_BANK, CATEGORIES, ALL_QUESTIONS };
+// Opt-in only: "Mixed" never includes it, and the host has to pick it by name.
+const ADULT = '18+';
+
+module.exports = { QUESTION_BANK, CATEGORIES, ALL_QUESTIONS, ADULT };
