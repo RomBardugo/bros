@@ -3,7 +3,7 @@
 const crypto = require('crypto');
 const { ALL_WORDS, CHARADES_WORDS } = require('./words');
 const { ALL_QUESTIONS, CATEGORIES, ADULT: ADULT_CAT } = require('./questions');
-const { ALL_MISSIONS, DIFFICULTIES } = require('./missions');
+const { ALL_MISSIONS, TIERS } = require('./missions');
 const { ALL_PROMPTS, CATEGORIES: SCALE_CATEGORIES } = require('./scale-prompts');
 const { CHARACTERS } = require('./characters');
 const CHARACTER_IDS = new Set(CHARACTERS.map((c) => c.id));
@@ -35,8 +35,8 @@ const IDLE_ROOM_MS = 6 * 60 * 60 * 1000;
 const CODE_CHARS = '0123456789';
 const GAMES = ['imposter', 'charades', 'hearts', 'whoami', 'likely', 'gotcha', 'scale'];
 
-const GOTCHA_REROLLS = 1;       // one free swap, for a mission the room cannot host
-const GOTCHA_UNDO_MS = 5000;    // the misclick window
+const GOTCHA_UNDO_MS = 5000;        // the misclick window, before anything is final
+const GOTCHA_COOLDOWNS = [0, 180, 300];  // seconds a caught bro waits for the next one
 const SCALE_EXACT = 10;         // dead on
 const SCALE_NEAR = 5;           // one place out
 const SCALE_PERFECT = 15;       // everyone else exactly right
@@ -253,7 +253,8 @@ function createStore(opts = {}) {
       stage: 'lobby',
       settings: { imposters: 1, teamCount: 2, turnSeconds: 60, deck: 'full', decks: 1, table: 'messy',
         likelyRounds: 10, likelyCat: 'Mixed', likelySelf: false, likelyVoters: true, likelySeconds: 15,
-        gotchaPerPlayer: 3, gotchaLevels: [], gotchaRevealNow: true, gotchaAutoEnd: true,
+        gotchaTokens: 1, gotchaRerolls: 1, gotchaCooldown: 0,
+        gotchaRevealNow: true, gotchaFinalRefresh: false,
         scaleMax: 100, scaleCats: [], scaleScoring: true,
         lang: LANGS.includes(lang) ? lang : 'en' },
       players: [],
@@ -401,6 +402,10 @@ function createStore(opts = {}) {
     const gt = room.gotcha;
     if (gt && gt.step === 'play') {
       delete gt.active[playerId];
+      stopTimer(room, 'gotchaCool:' + playerId);
+      // Their pending move, if any, can never settle now: drop it rather than let it
+      // crown a bro who has left the game.
+      if (gt.feed[0] && gt.feed[0].actorId === playerId && gt.feed[0].undoUntil) gt.feed.shift();
       if (!playing(room).length) finishGotcha(room);
     }
     const sc = room.scale;
@@ -1141,30 +1146,48 @@ function createStore(opts = {}) {
   //
   // The odd one out in this app: there is no shared clock and no turn order. The
   // game sits in the background of an evening while people talk to each other, and
-  // the phone only holds the secret and takes the two confessions.
+  // the phone only holds the secret, the rung you are on and your one accusation.
+  //
+  // It is a race up three rungs, not a score: easy, then medium, then hard, and the
+  // first bro to land the hard one takes the night. Being caught never knocks you
+  // down a rung, it only burns the mission and costs you the time to do another at
+  // the same level, which is what makes a catch worth anything.
 
-  function gotchaPool(room) {
+  // Missions of one tier that this room has not handed out yet. When a tier runs
+  // dry we recycle, in the order that hurts least: first the ones that were caught
+  // or swapped away from somebody else, and only as a last resort one this bro has
+  // already had. Never an empty card.
+  function tierPool(room, tier, playerId) {
     const gt = room.gotcha;
-    const picked = gt.difficulties.length ? gt.difficulties : DIFFICULTIES;
-    const all = ALL_MISSIONS.filter((m) => picked.includes(m.difficulty));
+    // Some missions need a third bro in the room to be possible at all ("get two
+    // other players to swap seats"). Handing one to a room of three is handing out
+    // a dead card, so the size of the room filters the pool before anything else.
+    // If a tier has nothing left that this room can do, fall back to the whole tier
+    // rather than deal a blank.
+    const size = playing(room).length;
+    const tiered = ALL_MISSIONS.filter((m) => m.tier === tier);
+    const all = tiered.filter((m) => m.minPlayers <= size);
+    if (!all.length) return tiered;
     const fresh = all.filter((m) => !room.usedMissionIds.has(m.id));
-    // Never leave a bro staring at an empty card: once the chosen levels are spent,
-    // start them over rather than stop a game people are enjoying.
     if (fresh.length) return fresh;
-    room.usedMissionIds.clear();
-    return all;
+    const mine = gt.seenBy[playerId] || new Set();
+    const recycled = all.filter((m) => !mine.has(m.id));
+    return recycled.length ? recycled : all;
   }
 
-  function dealMission(room, playerId) {
-    const pool = gotchaPool(room);
+  function dealMission(room, playerId, tier) {
+    const gt = room.gotcha;
+    const pool = tierPool(room, tier, playerId);
     if (!pool.length) return null;
     const m = pool[randInt(pool.length)];
     room.usedMissionIds.add(m.id);
+    if (!gt.seenBy[playerId]) gt.seenBy[playerId] = new Set();
+    gt.seenBy[playerId].add(m.id);
     const mission = {
-      id: newId(), missionId: m.id, text: m.text, textHe: m.textHe,
-      difficulty: m.difficulty, difficultyHe: m.difficultyHe,
+      id: newId(), missionId: m.id, tier: m.tier, tierHe: m.tierHe,
+      text: m.text, textHe: m.textHe, assignedAt: now(),
     };
-    room.gotcha.active[playerId] = mission;
+    gt.active[playerId] = mission;
     return mission;
   }
 
@@ -1174,96 +1197,251 @@ function createStore(opts = {}) {
     room.stage = 'gotcha';
     room.gotcha = {
       step: 'play',
-      perPlayer: clampInt(st.gotchaPerPlayer, 1, 5, 3),
+      tokens0: clampInt(st.gotchaTokens, 1, 3, 1),
+      rerolls0: clampInt(st.gotchaRerolls, 0, 3, 1),
+      cooldownMs: GOTCHA_COOLDOWNS.includes(st.gotchaCooldown) ? st.gotchaCooldown * 1000 : 0,
       revealNow: st.gotchaRevealNow !== false,
-      difficulties: (Array.isArray(st.gotchaLevels) ? st.gotchaLevels : []).filter((d) => DIFFICULTIES.includes(d)),
-      autoEnd: st.gotchaAutoEnd !== false,
-      active: {}, done: {}, caught: {}, catches: {}, rerolls: {},
+      finalRefresh: !!st.gotchaFinalRefresh,
+      refreshed: false,
+      active: {},      // playerId -> the mission in play
+      tier: {},        // playerId -> 'easy' | 'medium' | 'hard' | 'done'
+      tokens: {},      // playerId -> accusations left
+      rerolls: {},     // playerId -> swaps left
+      catches: {},     // playerId -> bros caught
+      caught: {},      // playerId -> times caught
+      misfires: {},    // playerId -> false accusations
+      cooldownTo: {},  // playerId -> when their next mission opens
+      seenBy: {},      // playerId -> Set of mission ids they have already had
+      ladder: {},      // playerId -> the missions they completed, in order
       feed: [],
       winnerId: null,
     };
-    for (const p of playing(room)) {
-      room.gotcha.done[p.id] = 0;
-      room.gotcha.caught[p.id] = 0;
-      room.gotcha.catches[p.id] = 0;
-      room.gotcha.rerolls[p.id] = GOTCHA_REROLLS;
-      dealMission(room, p.id);
-    }
+    for (const p of playing(room)) joinGotcha(room, p.id);
+  }
+
+  // Also the way a bro who turns up mid-game gets going: bottom rung, a full set of
+  // tokens and swaps, whatever the rest of the room has been through.
+  function joinGotcha(room, playerId) {
+    const gt = room.gotcha;
+    gt.tier[playerId] = 'easy';
+    gt.tokens[playerId] = gt.tokens0;
+    gt.rerolls[playerId] = gt.rerolls0;
+    gt.catches[playerId] = 0;
+    gt.caught[playerId] = 0;
+    gt.misfires[playerId] = 0;
+    gt.cooldownTo[playerId] = 0;
+    gt.ladder[playerId] = [];
+    gt.seenBy[playerId] = new Set();
+    dealMission(room, playerId, 'easy');
   }
 
   function gotchaLog(room, entry) {
     const gt = room.gotcha;
     gt.feed.unshift({ id: newId(), at: now(), ...entry });
-    if (gt.feed.length > 60) gt.feed.length = 60;
+    if (gt.feed.length > 80) gt.feed.length = 80;
   }
 
-  // Finish the active mission one way or the other, then deal the next one.
-  function resolveMission(room, me, ok, caughtById) {
-    const gt = requireGotcha(room, ['play']);
-    const mission = gt.active[me.id];
-    if (!mission) throw new GameError('No mission to close');
-    if (ok) gt.done[me.id] = (gt.done[me.id] || 0) + 1;
-    else gt.caught[me.id] = (gt.caught[me.id] || 0) + 1;
-    if (!ok && caughtById && caughtById !== me.id && room.players.some((p) => p.id === caughtById)) {
-      gt.catches[caughtById] = (gt.catches[caughtById] || 0) + 1;
-    } else {
-      caughtById = null;
-    }
-    delete gt.active[me.id];
-    const next = dealMission(room, me.id);
-    gotchaLog(room, {
-      type: ok ? 'done' : 'caught',
-      actorId: me.id,
-      byId: caughtById,
-      // Kept on the entry either way; view() decides who may read it and when.
-      text: mission.text, textHe: mission.textHe, difficulty: mission.difficulty,
-      mission,                                   // so an undo can hand it straight back
-      drewId: next ? next.missionId : null,
-    });
-    if (gt.autoEnd && gt.done[me.id] >= gt.perPlayer) {
-      gt.winnerId = me.id;
-      finishGotcha(room);
-    }
+  // Everything a bro taps goes through here, and nothing is final for five seconds.
+  // The whole move is kept on the feed entry so an undo can put the world back as it
+  // was: the mission, the rung, the token, the swap, the other bro's counters.
+  function stageMove(room, me, entry) {
+    gotchaLog(room, { ...entry, undoUntil: now() + GOTCHA_UNDO_MS });
+    // The window has to close on its own. Nothing else is running in this game: if a
+    // bro wins and then everyone puts their phone down, no action and no view is
+    // built, so without this the room is never told and the night never ends.
+    setTimer(room, 'gotchaSettle', GOTCHA_UNDO_MS + 50, () => settleGotcha(room));
   }
 
-  // The misclick window. Five seconds is enough to catch a fat thumb and short
-  // enough that nobody can quietly un-lose a mission after being told off.
-  function undoGotcha(room, me) {
-    const gt = requireGotcha(room, ['play']);
-    const i = gt.feed.findIndex((e) => e.actorId === me.id);
-    const entry = gt.feed[i];
-    if (!entry || now() - entry.at > GOTCHA_UNDO_MS) throw new GameError('Too late to undo that');
-    if (entry.type === 'done') gt.done[me.id] = Math.max(0, (gt.done[me.id] || 0) - 1);
-    else gt.caught[me.id] = Math.max(0, (gt.caught[me.id] || 0) - 1);
-    if (entry.byId) gt.catches[entry.byId] = Math.max(0, (gt.catches[entry.byId] || 0) - 1);
-    if (entry.drewId) room.usedMissionIds.delete(entry.drewId);
-    gt.active[me.id] = entry.mission;
-    gt.feed.splice(i, 1);
-  }
-
-  function gotchaBoard(room) {
-    return playing(room).map((p) => ({
-      playerId: p.id,
-      done: room.gotcha.done[p.id] || 0,
-      caught: room.gotcha.caught[p.id] || 0,
-      catches: room.gotcha.catches[p.id] || 0,
-      score: (room.gotcha.done[p.id] || 0) + (room.gotcha.catches[p.id] || 0),
-    })).sort((a, b) => b.score - a.score || b.done - a.done || a.caught - b.caught);
-  }
-
-  function finishGotcha(room) {
+  function pendingMove(room, playerId) {
     const gt = room.gotcha;
-    gt.step = 'over';
-    gt.board = gotchaBoard(room);
-    if (!gt.winnerId && gt.board.length && gt.board[0].score > 0) gt.winnerId = gt.board[0].playerId;
-    endPlay(room);
+    const e = gt.feed[0];
+    if (!e || e.actorId !== playerId) return null;
+    return e.undoUntil && now() <= e.undoUntil ? e : null;
+  }
+
+  // A move whose five seconds are up. Called before anything that must see a settled
+  // world (another bro acting, the host ending it, the view being built), so the win
+  // and the last-stand refresh never fire on a tap that is about to be taken back.
+  function settleGotcha(room) {
+    const gt = room.gotcha;
+    if (!gt || gt.step !== 'play') return;
+    for (const e of gt.feed) {
+      if (!e.undoUntil) continue;
+      if (now() <= e.undoUntil) continue;
+      e.undoUntil = null;
+      commitMove(room, e);
+    }
+  }
+
+  function commitMove(room, e) {
+    const gt = room.gotcha;
+    if (e.type === 'win') {
+      gt.winnerId = e.actorId;
+      gt.tier[e.actorId] = 'done';
+      finishGotcha(room);
+      return;
+    }
+    // The first bro onto the hard rung is the moment the room tightens up, so that
+    // is when a last stand is handed to whoever has nothing left to fire.
+    if (e.type === 'done' && e.toTier === 'hard' && gt.finalRefresh && !gt.refreshed) {
+      gt.refreshed = true;
+      const given = [];
+      for (const p of playing(room)) {
+        if ((gt.tokens[p.id] || 0) === 0) { gt.tokens[p.id] = 1; given.push(p.id); }
+      }
+      if (given.length) gotchaLog(room, { type: 'refresh', actorId: e.actorId, given });
+    }
   }
 
   function requireGotcha(room, steps) {
     const gt = room.gotcha;
     if (room.stage !== 'gotcha' || !gt) throw new GameError('No Don\u2019t Get Got game is running');
+    settleGotcha(room);
     if (steps && !steps.includes(gt.step)) throw new GameError('Not now');
     return gt;
+  }
+
+  function onCooldown(room, playerId) {
+    return (room.gotcha.cooldownTo[playerId] || 0) > now();
+  }
+
+  // Pulled it off. Up a rung, or the night is yours.
+  function missionDone(room, me) {
+    const gt = requireGotcha(room, ['play']);
+    if (pendingMove(room, me.id)) throw new GameError('Finish the last one first');
+    const mission = gt.active[me.id];
+    if (!mission) throw new GameError('No mission to close');
+    const i = TIERS.indexOf(mission.tier);
+    const next = TIERS[i + 1] || null;
+    gt.ladder[me.id].push(mission);
+    delete gt.active[me.id];
+    if (!next) {
+      stageMove(room, me, { type: 'win', actorId: me.id, tier: mission.tier,
+        text: mission.text, textHe: mission.textHe, mission });
+      return;
+    }
+    gt.tier[me.id] = next;
+    const drew = dealMission(room, me.id, next);
+    stageMove(room, me, { type: 'done', actorId: me.id, tier: mission.tier, toTier: next,
+      text: mission.text, textHe: mission.textHe, mission, drewId: drew ? drew.missionId : null });
+  }
+
+  // Rumbled. The mission burns, the rung stays, and the bro who called it keeps his
+  // one accusation and earns a swap.
+  function missionCaught(room, me, byId) {
+    const gt = requireGotcha(room, ['play']);
+    if (pendingMove(room, me.id)) throw new GameError('Finish the last one first');
+    const mission = gt.active[me.id];
+    if (!mission) throw new GameError('No mission to close');
+    if (byId === me.id) throw new GameError('You cannot catch yourself');
+    const by = byId ? room.players.find((p) => p.id === byId) : null;
+    // Only a bro with a shot left can have fired it. Otherwise naming them would
+    // quietly hand them a reward they could not have earned.
+    if (byId && (!by || room.satOut.has(byId) || (gt.tokens[byId] || 0) <= 0)) {
+      throw new GameError('That bro has no accusation left');
+    }
+    gt.caught[me.id] += 1;
+    if (by) { gt.catches[by.id] += 1; gt.rerolls[by.id] += 1; }
+    delete gt.active[me.id];
+    const until = gt.cooldownMs ? now() + gt.cooldownMs : 0;
+    gt.cooldownTo[me.id] = until;
+    const drew = gt.cooldownMs ? null : dealMission(room, me.id, mission.tier);
+    if (gt.cooldownMs) setTimer(room, 'gotchaCool:' + me.id, gt.cooldownMs, () => {
+      if (room.stage === 'gotcha' && room.gotcha && !room.gotcha.active[me.id] && !room.satOut.has(me.id)) {
+        dealMission(room, me.id, mission.tier);
+        room.gotcha.cooldownTo[me.id] = 0;
+      }
+    });
+    stageMove(room, me, { type: 'caught', actorId: me.id, byId: by ? by.id : null, tier: mission.tier,
+      text: mission.text, textHe: mission.textHe, mission, drewId: drew ? drew.missionId : null, until });
+  }
+
+  // Called it and got it wrong. Costs the shot, and tells the room, but never says
+  // what anybody's mission was.
+  function missionMisfire(room, me, atId) {
+    const gt = requireGotcha(room, ['play']);
+    if (pendingMove(room, me.id)) throw new GameError('Finish the last one first');
+    if ((gt.tokens[me.id] || 0) <= 0) throw new GameError('You have no accusation left');
+    if (atId === me.id) throw new GameError('You cannot accuse yourself');
+    const at = atId ? room.players.find((p) => p.id === atId) : null;
+    gt.tokens[me.id] -= 1;
+    gt.misfires[me.id] += 1;
+    stageMove(room, me, { type: 'misfire', actorId: me.id, atId: at ? at.id : null,
+      left: gt.tokens[me.id] });
+  }
+
+  function undoGotcha(room, me) {
+    const gt = requireGotcha(room, ['play']);
+    const e = pendingMove(room, me.id);
+    if (!e) throw new GameError('Too late to undo that');
+    if (e.type === 'misfire') {
+      gt.tokens[me.id] += 1;
+      gt.misfires[me.id] -= 1;
+    } else if (e.type === 'caught') {
+      gt.caught[me.id] -= 1;
+      if (e.byId) { gt.catches[e.byId] -= 1; gt.rerolls[e.byId] -= 1; }
+      gt.cooldownTo[me.id] = 0;
+      stopTimer(room, 'gotchaCool:' + me.id);
+      if (e.drewId) room.usedMissionIds.delete(e.drewId);
+      gt.active[me.id] = e.mission;
+    } else {
+      // done or win: the rung goes back with the mission
+      gt.ladder[me.id].pop();
+      gt.tier[me.id] = e.tier;
+      if (e.drewId) room.usedMissionIds.delete(e.drewId);
+      gt.active[me.id] = e.mission;
+    }
+    gt.feed.shift();
+    // Nothing left to settle from this bro; the next staged move sets it again.
+    if (!gt.feed.some((x) => x.undoUntil)) stopTimer(room, 'gotchaSettle');
+  }
+
+  function missionReroll(room, me) {
+    const gt = requireGotcha(room, ['play']);
+    if ((gt.rerolls[me.id] || 0) <= 0) throw new GameError('No swaps left');
+    const mission = gt.active[me.id];
+    if (!mission) throw new GameError('No mission to swap');
+    gt.rerolls[me.id] -= 1;
+    // The old one stays marked used: a swapped mission should not come straight back.
+    dealMission(room, me.id, mission.tier);
+  }
+
+  function gotchaBoard(room) {
+    const gt = room.gotcha;
+    return playing(room).map((p) => ({
+      playerId: p.id,
+      tier: gt.tier[p.id] || 'easy',
+      rung: gt.tier[p.id] === 'done' ? TIERS.length : TIERS.indexOf(gt.tier[p.id] || 'easy'),
+      tokens: gt.tokens[p.id] || 0,
+      rerolls: gt.rerolls[p.id] || 0,
+      catches: gt.catches[p.id] || 0,
+      caught: gt.caught[p.id] || 0,
+      misfires: gt.misfires[p.id] || 0,
+      cooling: onCooldown(room, p.id),
+    })).sort((a, b) => b.rung - a.rung || b.catches - a.catches);
+  }
+
+  // Who earned what, once it is over. Each title needs somebody to have actually
+  // done the thing, so a quiet game hands out nothing rather than crowning a zero.
+  function gotchaTitles(room) {
+    const board = gotchaBoard(room);
+    const best = (key) => {
+      const top = board.reduce((n, r) => Math.max(n, r[key]), 0);
+      if (!top) return [];
+      return board.filter((r) => r[key] === top).map((r) => r.playerId);
+    };
+    return { detective: best('catches'), trigger: best('misfires'), unbroken: best('caught') };
+  }
+
+  function finishGotcha(room) {
+    const gt = room.gotcha;
+    if (gt.step === 'over') return;
+    gt.step = 'over';
+    stopTimer(room, 'gotchaSettle');
+    for (const p of room.players) stopTimer(room, 'gotchaCool:' + p.id);
+    gt.board = gotchaBoard(room);
+    gt.titles = gotchaTitles(room);
+    endPlay(room);
   }
 
   // ================= Number Scale =================
@@ -1665,36 +1843,33 @@ function createStore(opts = {}) {
 
 
     // don't get got
-    setGotchaCount: { host: true, fn(room, me, a) {
+    setGotchaTokens: { host: true, fn(room, me, a) {
       if (room.stage !== 'lobby') throw new GameError('Change this in the lobby');
-      room.settings.gotchaPerPlayer = clampInt(a.count, 1, 5, 3);
+      room.settings.gotchaTokens = clampInt(a.n, 1, 3, 1);
     } },
-    toggleGotchaLevel: { host: true, fn(room, me, a) {
+    setGotchaRerolls: { host: true, fn(room, me, a) {
       if (room.stage !== 'lobby') throw new GameError('Change this in the lobby');
-      if (!DIFFICULTIES.includes(a.level)) throw new GameError('Unknown level');
-      const on = room.settings.gotchaLevels || [];
-      room.settings.gotchaLevels = on.includes(a.level) ? on.filter((d) => d !== a.level) : on.concat([a.level]);
+      room.settings.gotchaRerolls = clampInt(a.n, 0, 3, 1);
+    } },
+    setGotchaCooldown: { host: true, fn(room, me, a) {
+      if (room.stage !== 'lobby') throw new GameError('Change this in the lobby');
+      const n = Number(a.n);
+      if (!GOTCHA_COOLDOWNS.includes(n)) throw new GameError('Pick 0, 3 or 5 minutes');
+      room.settings.gotchaCooldown = n;
     } },
     setGotchaReveal: { host: true, fn(room, me, a) {
       if (room.stage !== 'lobby') throw new GameError('Change this in the lobby');
       room.settings.gotchaRevealNow = !!a.on;
     } },
-    setGotchaAutoEnd: { host: true, fn(room, me, a) {
+    setGotchaRefresh: { host: true, fn(room, me, a) {
       if (room.stage !== 'lobby') throw new GameError('Change this in the lobby');
-      room.settings.gotchaAutoEnd = !!a.on;
+      room.settings.gotchaFinalRefresh = !!a.on;
     } },
-    missionDone: { fn(room, me) { resolveMission(room, me, true, null); } },
-    missionCaught: { fn(room, me, a) { resolveMission(room, me, false, a.byId || null); } },
+    missionDone: { fn(room, me) { missionDone(room, me); } },
+    missionCaught: { fn(room, me, a) { missionCaught(room, me, a.byId || null); } },
+    missionMisfire: { fn(room, me, a) { missionMisfire(room, me, a.atId || null); } },
     missionUndo: { fn(room, me) { undoGotcha(room, me); } },
-    missionReroll: { fn(room, me) {
-      const gt = requireGotcha(room, ['play']);
-      if ((gt.rerolls[me.id] || 0) <= 0) throw new GameError('No swaps left');
-      if (!gt.active[me.id]) throw new GameError('No mission to swap');
-      gt.rerolls[me.id] -= 1;
-      // The old one stays marked used: a swapped mission should not come back later
-      // in the same room, or the swap buys nothing.
-      dealMission(room, me.id);
-    } },
+    missionReroll: { fn(room, me) { missionReroll(room, me); } },
     gotchaEnd: { host: true, fn(room) { requireGotcha(room, ['play']); finishGotcha(room); } },
     gotchaAgain: { host: true, fn(room) { requireGotcha(room, ['over']); startGotcha(room); } },
 
@@ -2165,35 +2340,55 @@ function createStore(opts = {}) {
 
     const gt = room.gotcha;
     if (room.stage === 'gotcha' && gt) {
+      settleGotcha(room);
       const mine = gt.active[me.id] || null;
-      const shown = (e) => gt.revealNow || gt.step === 'over';
+      const pend = pendingMove(room, me.id);
+      const over = gt.step === 'over';
+      // Mission text is told to the room when it is spent, not while it is live.
+      // With the late-reveal setting, not until the very end.
+      const tellText = (e) => (over || gt.revealNow) && e.type !== 'misfire' && e.type !== 'refresh';
       out.gotcha = {
         step: gt.step,
-        perPlayer: gt.perPlayer,
         revealNow: gt.revealNow,
-        autoEnd: gt.autoEnd,
-        // THE SECRET. Only ever the asking phone's own mission: another bro's live
-        // mission is the one thing this game must never hand over, because knowing it
-        // is exactly how you avoid being got.
-        mission: mine ? { text: mine.text, textHe: mine.textHe, difficulty: mine.difficulty, difficultyHe: mine.difficultyHe } : null,
+        finalRefresh: gt.finalRefresh,
+        refreshed: gt.refreshed,
+        cooldownMs: gt.cooldownMs,
+        tiers: TIERS,
+        // THE SECRET. Only ever the asking phone's own live mission: another bro's is
+        // the one thing this game must never hand over, because knowing what someone
+        // is trying to do is exactly how you catch them.
+        mission: mine ? { text: mine.text, textHe: mine.textHe, tier: mine.tier, tierHe: mine.tierHe } : null,
+        tier: gt.tier[me.id] || 'easy',
+        tokens: gt.tokens[me.id] || 0,
         rerolls: gt.rerolls[me.id] || 0,
-        myDone: gt.done[me.id] || 0,
-        myCaught: gt.caught[me.id] || 0,
         myCatches: gt.catches[me.id] || 0,
+        myCaught: gt.caught[me.id] || 0,
+        myMisfires: gt.misfires[me.id] || 0,
+        coolUntil: gt.cooldownTo[me.id] || 0,
+        // What this bro has already climbed. Spent, so safe to show them.
+        ladder: (gt.ladder[me.id] || []).map((m) => ({ tier: m.tier, text: m.text, textHe: m.textHe })),
+        // A move of their own that is still inside the five seconds.
+        pending: pend ? { type: pend.type, until: pend.undoUntil, tier: pend.tier || null } : null,
+        // The live board. Deliberately public: knowing who is one rung from winning,
+        // and who still has a shot left, is the whole tension of the thing.
         board: gotchaBoard(room),
-        // An entry a bro can still take back, so only their own and only in the window.
-        undoable: (() => {
-          const e = gt.feed.find((x) => x.actorId === me.id);
-          return e && now() - e.at <= GOTCHA_UNDO_MS ? { id: e.id, until: e.at + GOTCHA_UNDO_MS, type: e.type } : null;
-        })(),
         feed: gt.feed.map((e) => ({
-          id: e.id, type: e.type, actorId: e.actorId, byId: e.byId || null, at: e.at,
-          difficulty: e.difficulty,
-          // Held back until the end when the host chose to save it all for the summary.
-          text: shown(e) ? e.text : null,
-          textHe: shown(e) ? e.textHe : null,
+          id: e.id, type: e.type, at: e.at,
+          actorId: e.actorId, byId: e.byId || null, atId: e.atId || null,
+          tier: e.tier || null, toTier: e.toTier || null,
+          left: e.left == null ? null : e.left,
+          given: e.given || null,
+          // Still inside its five seconds, so not yet true for anyone but its owner.
+          pending: !!e.undoUntil,
+          text: tellText(e) ? e.text || null : null,
+          textHe: tellText(e) ? e.textHe || null : null,
         })),
-        winnerId: gt.step === 'over' ? gt.winnerId : null,
+        winnerId: over ? gt.winnerId : null,
+        // Each bro's three missions, only once the night is done.
+        winLadder: over && gt.winnerId
+          ? (gt.ladder[gt.winnerId] || []).map((m) => ({ tier: m.tier, text: m.text, textHe: m.textHe }))
+          : null,
+        titles: over ? gt.titles : null,
       };
     }
     const sc = room.scale;
@@ -2284,4 +2479,4 @@ function createStore(opts = {}) {
   };
 }
 
-module.exports = { createStore, GameError, TEAMS, GAMES, drawNumbers, scoreGuess, DIFFICULTIES, SCALE_CATEGORIES, MAX_PLAYERS, WORDS_PER_PLAYER, PEOPLE_PER_PLAYER, TALK_PER_PLAYER_MS, COUNTDOWN_MS };
+module.exports = { createStore, GameError, TEAMS, GAMES, drawNumbers, scoreGuess, TIERS, SCALE_CATEGORIES, GOTCHA_COOLDOWNS, MAX_PLAYERS, WORDS_PER_PLAYER, PEOPLE_PER_PLAYER, TALK_PER_PLAYER_MS, COUNTDOWN_MS };

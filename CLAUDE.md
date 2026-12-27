@@ -27,7 +27,7 @@ Plain Node.js (18+) with **no dependencies** and no build step. The layout is fl
 | `app.js` | The whole client in one file. Screens are HTML strings, applied by a small DOM morph patcher. Clicks go through `data-act="name"` → `actions[name]`, and inputs bind with `data-model`. `GAMES` and `RULES` (the "?" popup steps) live here. |
 | `i18n.js` | Hebrew strings keyed by the English text (`I18N.HE`), plus `PATTERNS` for translating server error messages. |
 | `words.js` | Word pools as `[English, Hebrew]` pairs: `WORD_BANK` (Imposter, about 280 words in 14 categories) and `CHARADES_WORDS` (about 200). Duplicates in `CHARADES_WORDS` are removed when the file loads. |
-| `missions.js` | Don’t Get Got: 36 missions as `[English, Hebrew]` in three difficulties (easy, medium, chaos). Server-side only. Stable ids, so a room never repeats one. |
+| `missions.js` | Don’t Get Got: 75 missions, 25 in each tier (easy, medium, hard), bilingual, with a `minPlayers` and a `category` each. Server-side only. Stable ids (`dgg-easy-01`), so a room never repeats one. |
 | `scale-prompts.js` | Number Scale: 32 prompts in four categories, each with its own 1-end and 100-end labels, bilingual. Server-side only. |
 | `questions.js` | Most Likely To: 155 questions as `[English, Hebrew]` pairs in five categories (Friends, Family, Awkward, Grown-up, 18+). Server-side only, like `words.js`. Each gets a stable `id` so a room never repeats one. |
 | `analytics.js` | Counts what the room does, rolled up per day in memory. Takes events from `rooms.js` through the `onEvent` hook. Holds no list of events, so memory stays flat however long the server runs. |
@@ -90,9 +90,22 @@ Rooms live in memory, so run **one instance**. A restart closes every open room.
   the play happens face to face and the app only holds the secrets and the score. They
   are a different shape from the other five, so expect them to break assumptions that
   hold elsewhere.
-  - **Don’t Get Got has no clock and no turn order.** Nothing is scheduled, nobody is
-    waiting on anybody, and the room only moves when a bro owns up or the host ends it.
-    There is no `setTimer` call in it at all — don't add one without a reason.
+  - **Don’t Get Got is a race up three rungs, not a score.** Clear an easy, a medium and
+    a hard mission and the night is yours. There are no points anywhere in it; if you
+    find yourself adding a tally, you are rebuilding the version the owner replaced.
+  - **Don’t Get Got has no turn order and almost no clock.** Nobody is waiting on
+    anybody, and the room only moves when a bro owns up or the host ends it. The only
+    two timers are `gotchaSettle` (the 5-second undo window, which has to close itself:
+    a bro can win and the room then put their phones down, so nothing else would ever
+    run) and `gotchaCool:<id>` (the optional wait after being caught). Don't add a
+    third without a reason.
+  - **One accusation each, for the whole night.** Not one per target. It is spent only
+    on a wrong accusation, and `missionCaught` refuses a catcher who has none left —
+    a bro on zero is kept out of the "who got you?" list *and* rejected if one is sent
+    anyway, because the list is only the client's half of it.
+  - **Being caught costs the mission, never the rung.** The caught bro redraws at the
+    same tier; the catcher keeps their accusation and gains a swap. Dropping a rung was
+    tried and makes the game unwinnable in a sharp room.
   - **The feed is the game's only output, so it has to interrupt.** Phones are face down.
     A new entry fires a sound, a vibration and a toast on every other phone; that moment
     is the point of the game. `react()` diffs the feed by entry id to find it.
@@ -102,6 +115,13 @@ Rooms live in memory, so run **one instance**. A restart closes every open room.
     have left the room already told.
   - **A swapped mission stays marked used.** Otherwise the swap buys nothing: the same
     mission comes round again later in the same room.
+  - **The mission bank is the owner's, word for word, and precise on purpose.** Every
+    mission names the exact word, sentence or action and says what counts as being
+    rumbled. A loose one ("get someone to laugh") ends in an argument rather than a
+    catch, because nobody can say whether it happened. Keep new ones that tight.
+  - **`minPlayers` is enforced** in `tierPool`: a mission that needs a third bro to
+    work is never dealt to a room that small. A room of three therefore sees 25 easy,
+    23 medium and only 6 hard, which is thin but recycles rather than running dry.
   - **Number Scale draws numbers at least 5 apart** (`drawNumbers`). Two bros on 51 and 52
     cannot be ordered by anyone however good their answers were, which turns the round
     into a coin toss. The gap relaxes to 3 and then to 1 only if the range genuinely
@@ -220,14 +240,15 @@ PORT=3123 npm start
 ```
 
 `node test-likely.js` (35 checks), `node test-sitout.js` (22), `node test-charades.js`
-(9), `node test-analytics.js` (25) and `node test-games.js` (72) check those rules
+(9), `node test-analytics.js` (25) and `node test-games.js` (125) check those rules
 against `rooms.js` with a faked clock, so a whole night runs in milliseconds. No
 dependencies, no runner. Imposter, 3 of Hearts and Guess Who have no tests of their
 own, though `test-sitout.js` touches five of the seven games.
 
 `test-games.js` is the one to run after touching either companion game. Alongside the
 rules it asserts the three things that must never leak (another bro's live mission, a
-secret number before the reveal, another bro's ordering) and covers `drawNumbers` and
+secret number before the reveal, another bro's ordering), that a small room is never
+dealt a mission it cannot do, and covers `drawNumbers` and
 `scoreGuess` directly, since both are pure.
 
 `test-analytics.js` is the one to run after touching `rooms.js` lifecycle code: it

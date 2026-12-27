@@ -69,12 +69,9 @@
     scale: { name: 'Number Scale', color: 'var(--sky)', icon: 'score' },
   };
   const GAME_ORDER = ['imposter', 'charades', 'hearts', 'whoami', 'likely', 'gotcha', 'scale'];
-  const GOTCHA_COUNTS = [1, 2, 3, 4, 5];
-  const GOTCHA_LEVELS = [
-    ['easy', 'Light touch'],
-    ['medium', 'Takes some work'],
-    ['chaos', 'Chaos'],
-  ];
+  const GOTCHA_TOKEN_CHOICES = [1, 2, 3];
+  const GOTCHA_REROLL_CHOICES = [0, 1, 2, 3];
+  const GOTCHA_COOLDOWNS = [[0, 'Straight away'], [180, '3 min'], [300, '5 min']];
   const SCALE_CATS = ['Classic', 'Dates & friends', 'Awkward', 'Hypotheticals'];
   // The order the host sees them in. 18+ sits last, on its own, and is never on by
   // default: the server will not serve it unless it is picked here.
@@ -106,6 +103,7 @@
     toast: null,
     peeking: false,
     busted: false,       // the "who got you?" picker is open
+    accusing: false,     // the "who did you accuse?" picker is open
     clue: null,          // what is typed in the clue box, before it is saved
     order: null,         // the line a bro is arranging, before they lock it
     orderRound: 0,
@@ -321,7 +319,7 @@
 
     // Don't Get Got lives on this. Phones are face down on the table and nobody is
     // watching the feed, so a new entry has to announce itself: the moment somebody
-    // owns up is the moment the room wants to look.
+    // owns up, or burns their one shot, is the moment the room wants to look.
     const pg = prev && prev.gotcha;
     const ng = next.gotcha;
     if (ng && pg && ng.step === 'play') {
@@ -329,17 +327,44 @@
       if (fresh && fresh.actorId !== next.me.id) {
         const who = next.room.players.find((p) => p.id === fresh.actorId);
         const name = who ? who.name : '';
-        Sound.play(fresh.type === 'done' ? 'correct' : 'miss');
-        try { if (navigator.vibrate) navigator.vibrate([120, 60, 120]); } catch (e) { /* not supported */ }
-        toast(fresh.type === 'done'
-          ? (fresh.text ? T('{name} pulled one off: \u201c{what}\u201d', { name, what: loc(fresh.text, fresh.textHe) })
-                        : T('{name} pulled one off', { name }))
-          : (fresh.text ? T('{name} got caught: \u201c{what}\u201d', { name, what: loc(fresh.text, fresh.textHe) })
-                        : T('{name} got caught', { name })));
+        const other = (id) => { const p = next.room.players.find((x) => x.id === id); return p ? p.name : ''; };
+        const quote = fresh.text ? ' \u201c' + loc(fresh.text, fresh.textHe) + '\u201d' : '';
+        let line = '';
+        let sound = 'pop';
+        let buzz = [120, 60, 120];
+        if (fresh.type === 'refresh') {
+          line = T('Last stand: everyone out of accusations gets one back');
+          sound = 'go';
+        } else if (fresh.type === 'misfire') {
+          line = fresh.atId
+            ? T('{name} accused {other} and got it wrong', { name, other: other(fresh.atId) })
+            : T('{name} accused someone and got it wrong', { name });
+          line += fresh.left > 0 ? ' \u00B7 ' + T('{n} left', { n: fresh.left }) : ' \u00B7 ' + T('shot burned');
+          sound = 'miss';
+        } else if (fresh.type === 'caught') {
+          line = (fresh.byId
+            ? T('{name} was caught by {other}', { name, other: other(fresh.byId) })
+            : T('{name} got caught', { name })) + quote;
+          sound = 'miss';
+        } else if (fresh.type === 'win') {
+          line = T('{name} landed the hard one and took the night', { name }) + quote;
+          sound = 'win';
+        } else if (fresh.toTier === 'hard') {
+          // The loudest moment in the game: somebody is one mission from the win.
+          line = T('{name} is through to the hard one \u2014 one from the win', { name }) + quote;
+          sound = 'go';
+          buzz = [220, 90, 220, 90, 220];
+        } else {
+          line = T('{name} nailed the {tier} one', { name, tier: T(TIER_NAME[fresh.tier] || 'Easy').toLowerCase() }) + quote;
+          sound = 'correct';
+        }
+        Sound.play(sound);
+        try { if (navigator.vibrate) navigator.vibrate(buzz); } catch (e) { /* not supported */ }
+        toast(line);
       }
-      // Your own new mission is worth a nudge too: it arrives with no screen change.
       const mineNow = ng.mission && (!pg.mission || pg.mission.text !== ng.mission.text);
       if (mineNow) { ui.peeking = false; Sound.play('pop'); }
+      if (pg.tier !== ng.tier) { ui.peeking = false; ui.busted = false; ui.accusing = false; }
     }
     if (ng && pg && pg.step === 'play' && ng.step === 'over') Sound.play('win');
 
@@ -492,10 +517,10 @@
       { icon: 'crown', title: 'Titles of the night', text: 'After the last round, titles go out from all the votes.' },
     ],
     gotcha: [
-      { icon: 'hidden', title: 'A secret mission', text: 'Your phone gives you one small thing to pull off on the bros in the room. Nobody else can see it.' },
-      { icon: 'chat', title: 'Just talk', text: 'Put the phone down. Get it done in normal conversation \u2014 the second anyone suspects you, it is over.' },
-      { icon: 'done', title: 'Own up either way', text: 'Pulled it off? Tap Nailed it. Rumbled? Tap Busted and say who got you \u2014 they take the point.' },
-      { icon: 'score', title: 'The funny part', text: 'The moment you tap, the room finally sees what you were up to.' },
+      { icon: 'hidden', title: 'Climb three rungs', text: 'Easy, then medium, then hard. One secret mission at a time, and only you can see it. First bro to land the hard one takes the night.' },
+      { icon: 'chat', title: 'Just talk', text: 'Put the phone down and do it in normal conversation. Pulled it off? Tap Nailed it and move up a rung.' },
+      { icon: 'eye', title: 'One accusation each', text: 'Think a bro is on a mission? Say out loud what you think it is. Right, and they are busted. Wrong, and you have burned your only shot.' },
+      { icon: 'done', title: 'Being caught costs time', text: 'You never drop a rung \u2014 the mission just burns and you get another at the same level. The bro who caught you keeps their shot and earns a swap.' },
     ],
     scale: [
       { icon: 'hidden', title: 'A secret number', text: 'Everyone gets a different number from 1 to 100. Only you see yours.' },
@@ -721,10 +746,8 @@
     if (r.game === 'gotcha') {
       const need = 3 - n;
       if (need > 0) return { ok: false, hint: T('Need {more} to start', { more: plural(need, 'more bro') }) };
-      const lv = r.settings.gotchaLevels || [];
-      return { ok: true, hint: T('{bros} \u00B7 {n} missions each \u00B7 {how}', {
-        bros: plural(n, 'bro'), n: r.settings.gotchaPerPlayer,
-        how: lv.length ? lv.map((d) => T(GOTCHA_LEVELS.find((g) => g[0] === d)[1])).join(', ') : T('every level'),
+      return { ok: true, hint: T('{bros} \u00B7 easy \u2192 medium \u2192 hard \u00B7 {n}', {
+        bros: plural(n, 'bro'), n: plural(r.settings.gotchaTokens, 'accusation'),
       }) };
     }
     if (r.game === 'scale') {
@@ -864,29 +887,29 @@
     }
     if (r.game === 'gotcha') {
       const st = r.settings;
-      const on = st.gotchaLevels || [];
       if (!host) {
         return '<section class="card flat col" style="padding:12px 14px;gap:6px">' +
           '<span class="set-name">' + T('Don\u2019t Get Got') + '</span>' +
-          '<span class="set-sub">' + T('{n} missions each. Pull them off without anyone noticing.', { n: st.gotchaPerPlayer }) + '</span>' +
+          '<span class="set-sub">' + T('Easy, then medium, then hard. First bro through all three wins.') + '</span>' +
         '</section>';
       }
       const seg = (act, attr, opts, cur) => '<div class="seg">' + opts.map((o) =>
         '<button class="' + (cur === o[0] ? 'on' : '') + '" data-act="' + act + '" data-' + attr + '="' + o[0] + '">' + o[1] + '</button>').join('') + '</div>';
       return '<section class="card flat col" style="padding:12px 14px;gap:12px">' +
-          '<div class="set-row stack"><span class="set-name">' + T('Missions to win') + '<span class="set-sub">' + T('First bro to finish this many takes it') + '</span></span>' +
-            seg('gotchaCount', 'count', GOTCHA_COUNTS.map((n) => [String(n), String(n)]), String(st.gotchaPerPlayer)) + '</div>' +
-        '</section>' +
-        '<section class="card flat col" style="padding:12px 14px;gap:8px">' +
-          '<span class="set-name">' + T('How hard') + '<span class="set-sub">' + T('Pick none and you get all of them') + '</span></span>' +
-          '<div class="cat-wrap">' + GOTCHA_LEVELS.map((g) =>
-            '<button class="cat' + (on.includes(g[0]) ? ' on' : '') + '" data-act="gotchaLevel" data-level="' + g[0] + '">' + T(g[1]) + '</button>').join('') + '</div>' +
+          '<div class="set-row stack"><span class="set-name">' + T('Accusations each') + '<span class="set-sub">' + T('One shot for the whole night, burned only if you call it wrong') + '</span></span>' +
+            seg('gotchaTokens', 'n', GOTCHA_TOKEN_CHOICES.map((n) => [String(n), String(n)]), String(st.gotchaTokens)) + '</div>' +
+          (r.players.length > 7 && st.gotchaTokens === 1
+            ? '<div class="small">' + T('With a big room, 2 keeps everyone in it.') + '</div>' : '') +
+          '<div class="set-row stack"><span class="set-name">' + T('Free swaps') + '<span class="set-sub">' + T('For a mission this room cannot host') + '</span></span>' +
+            seg('gotchaRerolls', 'n', GOTCHA_REROLL_CHOICES.map((n) => [String(n), String(n)]), String(st.gotchaRerolls)) + '</div>' +
+          '<div class="set-row stack"><span class="set-name">' + T('After being caught') + '<span class="set-sub">' + T('A wait makes a catch really cost something') + '</span></span>' +
+            seg('gotchaCooldown', 'n', GOTCHA_COOLDOWNS.map((c) => [String(c[0]), T(c[1])]), String(st.gotchaCooldown)) + '</div>' +
         '</section>' +
         '<section class="card flat col" style="padding:12px 14px;gap:12px">' +
           '<div class="set-row"><span class="set-name">' + T('Tell the room straight away') + '<span class="set-sub">' + T('Off means every mission is saved for the end') + '</span></span>' +
             '<button class="toggle' + (st.gotchaRevealNow ? ' on' : '') + '" data-act="gotchaReveal" role="switch" aria-checked="' + !!st.gotchaRevealNow + '" aria-label="' + T('Tell the room straight away') + '"><i></i></button></div>' +
-          '<div class="set-row"><span class="set-name">' + T('Stop at the target') + '<span class="set-sub">' + T('Off means you play until the host calls it') + '</span></span>' +
-            '<button class="toggle' + (st.gotchaAutoEnd ? ' on' : '') + '" data-act="gotchaAutoEnd" role="switch" aria-checked="' + !!st.gotchaAutoEnd + '" aria-label="' + T('Stop at the target') + '"><i></i></button></div>' +
+          '<div class="set-row"><span class="set-name">' + T('Last stand') + '<span class="set-sub">' + T('When the first bro reaches hard, anyone out of accusations gets one back') + '</span></span>' +
+            '<button class="toggle' + (st.gotchaFinalRefresh ? ' on' : '') + '" data-act="gotchaRefresh" role="switch" aria-checked="' + !!st.gotchaFinalRefresh + '" aria-label="' + T('Last stand') + '"><i></i></button></div>' +
         '</section>';
     }
     if (r.game === 'scale') {
@@ -952,7 +975,7 @@
     "scale": "<svg aria-hidden=\"true\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 164 150\"><rect x=\"16\" y=\"96\" width=\"132\" height=\"20\" rx=\"10\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.5\"/><rect x=\"18.5\" y=\"98.5\" width=\"60\" height=\"15\" rx=\"7.5\" fill=\"#4A97E8\"/><path d=\"M50 96 v20 M82 94 v24 M114 96 v20\" stroke=\"#2E211E\" stroke-width=\"3.5\" stroke-linecap=\"round\"/><text x=\"18\" y=\"137\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"17\" fill=\"#fff\">1</text><text x=\"122\" y=\"137\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"17\" fill=\"#fff\">100</text><g transform=\"translate(60 48) rotate(-10)\"><rect x=\"-30\" y=\"-38\" width=\"60\" height=\"76\" rx=\"10\" fill=\"#fff\" stroke=\"#2E211E\" stroke-width=\"4.5\"/><text x=\"0\" y=\"16\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"44\" fill=\"#2E211E\">72</text></g><g transform=\"translate(116 44) rotate(12)\"><rect x=\"-26\" y=\"-34\" width=\"52\" height=\"68\" rx=\"9\" fill=\"#F4AC36\" stroke=\"#2E211E\" stroke-width=\"4.5\"/><text x=\"0\" y=\"14\" text-anchor=\"middle\" font-family=\"Grandstander, Rubik, sans-serif\" font-weight=\"900\" font-size=\"38\" fill=\"#2E211E\">?</text></g><path d=\"M44 120 l6 -10\" stroke=\"#fff\" stroke-width=\"4\" stroke-linecap=\"round\"/></svg>",
   };
 
-  const GAME_LINES = { imposter: 'One of you is faking', charades: 'Act, no talking', hearts: 'Draw it and win', whoami: 'Who did you get?', likely: 'Vote for a bro', gotcha: 'Pull it off, quietly', scale: 'Where do you land?' };
+  const GAME_LINES = { imposter: 'One of you is faking', charades: 'Act, no talking', hearts: 'Draw it and win', whoami: 'Who did you get?', likely: 'Vote for a bro', gotcha: 'Three missions, one winner', scale: 'Where do you land?' };
 
   function roomPlayers() {
     const r = state.room;
@@ -1932,103 +1955,211 @@
 
   // ---------- Don't Get Got ----------
 
+  const TIER_NAME = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
+
+  // Three rungs across the top. The whole game is "how close is everyone", so a bro
+  // should never have to work out where they are.
+  function tierLadder(gt) {
+    const at = gt.tiers.indexOf(gt.tier);
+    return '<div class="rungs">' + gt.tiers.map((t, i) => {
+      const done = gt.tier === 'done' || i < at;
+      const on = gt.tier === t;
+      return '<span class="rung' + (done ? ' done' : '') + (on ? ' on' : '') + ' r-' + t + '">' +
+        (done ? icon('check', 14, 4) : '') + T(TIER_NAME[t]) + '</span>';
+    }).join('') + '</div>';
+  }
+
   // The mission is face down by default. The whole game rests on nobody over your
   // shoulder reading it, and in a room where everyone is sitting close that is a real
   // risk, so it takes a deliberate press to show it.
+  // A mission is anything from a dozen words to a short paragraph. Step the type down
+  // rather than let a long one push the buttons off the bottom of the phone.
+  function lengthClass(text) {
+    if (text.length > 170) return ' xlong';
+    if (text.length > 95) return ' long';
+    return '';
+  }
+
   function missionCard(gt) {
     const open = ui.peeking;
     const m = gt.mission;
-    if (!m) return '<div class="mission-card done">' + T('No mission right now') + '</div>';
-    const level = T(GOTCHA_LEVELS.find((g) => g[0] === m.difficulty)[1]);
+    if (!m) {
+      const left = gt.coolUntil ? secondsLeft(gt.coolUntil) : 0;
+      return '<div class="mission-card cooling">' +
+        (left > 0
+          ? icon('clock', 30) + '<p class="cool-head">' + T('Caught. Next one in') + '</p>' +
+            '<p class="cool-clock">' + left + '</p>' +
+            '<p class="cool-sub">' + T('Same level. Nobody has gained on you.') + '</p>'
+          : '<p class="cool-head">' + T('No mission right now') + '</p>') +
+      '</div>';
+    }
     return '<div class="mission-card' + (open ? ' open' : '') + '">' +
-      '<span class="mission-level lvl-' + m.difficulty + '">' + level + '</span>' +
+      '<span class="mission-level lvl-' + m.tier + '">' + T(TIER_NAME[m.tier]) + '</span>' +
       (open
-        ? '<p class="mission-text">' + esc(loc(m.text, m.textHe)) + '</p>'
+        ? '<p class="mission-text' + lengthClass(loc(m.text, m.textHe)) + '">' + esc(loc(m.text, m.textHe)) + '</p>'
         : '<div class="mission-hide">' + icon('hidden', 34) + '<span>' + T('Hold to read your mission') + '</span></div>') +
       '<button class="mission-peek" data-peek aria-label="' + T('Hold to read your mission') + '"></button>' +
     '</div>';
   }
 
   function gotchaPlay(gt) {
-    const r = state.room;
-    const me = gt;
-    const undo = gt.undoable;
-    const left = Math.max(0, gt.perPlayer - gt.myDone);
+    const pend = gt.pending;
+    const last = gt.tier === 'hard';
     return '<div class="gotcha">' +
-      '<div class="gotcha-tally">' +
-        '<span class="tally-bit"><b>' + gt.myDone + '</b>' + T('nailed') + '</span>' +
-        '<span class="tally-bit"><b>' + gt.myCaught + '</b>' + T('busted') + '</span>' +
-        '<span class="tally-bit"><b>' + gt.myCatches + '</b>' + T('caught a bro') + '</span>' +
+      tierLadder(gt) +
+      (last && !pend ? '<p class="gotcha-goal last">' + T('One away from taking the night') + '</p>' : '') +
+      '<div class="gotcha-kit">' +
+        '<span class="kit' + (gt.tokens > 0 ? ' live' : ' spent') + '">' + icon('eye', 16) +
+          (gt.tokens > 0 ? T('{n} to accuse', { n: gt.tokens }) : T('Accusation spent')) + '</span>' +
+        '<span class="kit' + (gt.rerolls > 0 ? ' live' : ' spent') + '">' + icon('shuffle', 16) +
+          T('{n} swaps', { n: gt.rerolls }) + '</span>' +
       '</div>' +
-      (gt.autoEnd ? '<p class="gotcha-goal">' + (left > 0
-        ? T('{n} to go', { n: plural(left, 'mission') })
-        : T('One more and it is yours')) + '</p>' : '') +
       missionCard(gt) +
-      (undo
-        ? '<div class="undo-bar"><span>' + (undo.type === 'done' ? T('Marked as nailed') : T('Marked as busted')) + '</span>' +
-            '<button data-act="missionUndo">' + T('Undo') + '</button></div>'
-        : (ui.busted
-          ? bustedPicker()
-          : '<div class="gotcha-acts">' +
-              '<button class="cta big-done" data-act="missionDone"' + dis(!me.mission) + '>' + icon('done', 22) + T('Nailed it') + '</button>' +
-              '<button class="cta big-bust" data-act="bustedOpen"' + dis(!me.mission) + '>' + icon('eye', 22) + T('Busted') + '</button>' +
-            '</div>')) +
-      (gt.rerolls > 0 && !undo && !ui.busted
+      (pend ? undoBar(pend) : ui.busted ? bustedPicker() : ui.accusing ? misfirePicker() : gotchaButtons(gt)) +
+      (gt.rerolls > 0 && !pend && !ui.busted && !ui.accusing && gt.mission
         ? '<button class="swap-btn" data-act="missionReroll">' + T('Swap this one ({n} left)', { n: gt.rerolls }) + '</button>'
         : '') +
+      liveBoard(gt) +
       gotchaFeed(gt) +
     '</div>';
   }
 
-  // Naming the bro who caught you is worth a point to them, but it has to be skippable:
-  // half the time nobody "caught" you, you just gave up on the mission.
-  function bustedPicker() {
+  function undoBar(pend) {
+    const left = secondsLeft(pend.until);
+    const what = pend.type === 'win' ? T('You won it \u2014 locking in')
+      : pend.type === 'done' ? T('Marked as nailed')
+      : pend.type === 'caught' ? T('Marked as busted')
+      : T('Accusation logged');
+    return '<div class="undo-bar"><span>' + what + (left > 0 ? ' \u00B7 ' + left : '') + '</span>' +
+      '<button data-act="missionUndo">' + T('Undo') + '</button></div>';
+  }
+
+  function gotchaButtons(gt) {
+    const none = !gt.mission;
+    return '<div class="gotcha-acts">' +
+        '<button class="cta big-done" data-act="missionDone"' + dis(none) + '>' + icon('done', 22) + T('Nailed it') + '</button>' +
+        '<button class="cta big-bust" data-act="bustedOpen"' + dis(none) + '>' + icon('eye', 22) + T('Busted') + '</button>' +
+      '</div>' +
+      // Owning up to a bad call is a move of its own: it costs your one shot, so it
+      // sits apart from the two buttons about your own mission.
+      '<button class="cta ghost misfire-btn" data-act="accuseOpen"' + dis(gt.tokens <= 0) + '>' +
+        (gt.tokens > 0 ? T('I accused and got it wrong') : T('No accusations left')) + '</button>';
+  }
+
+  function broList(act, attr, filter) {
     const r = state.room;
-    const others = r.players.filter((p) => p.id !== state.me.id && !p.satOut);
+    const others = r.players.filter((p) => p.id !== state.me.id && !p.satOut && (!filter || filter(p)));
+    if (!others.length) return '<p class="busted-none">' + T('Nobody to pick') + '</p>';
+    return '<div class="busted-who">' + others.map((p) =>
+      '<button class="busted-pick" data-act="' + act + '" data-' + attr + '="' + p.id + '">' +
+        avatar(p, 'sm') + '<span>' + esc(p.name) + '</span></button>').join('') + '</div>';
+  }
+
+  // Naming the bro who caught you hands them a swap, so only a bro who still had a
+  // shot to fire can be named: the server checks it too.
+  function bustedPicker() {
+    const gt = state.gotcha;
+    const armed = (p) => { const b = gt.board.find((x) => x.playerId === p.id); return b && b.tokens > 0; };
     return '<div class="busted-box">' +
       '<p class="busted-q">' + T('Who got you?') + '</p>' +
-      '<div class="busted-who">' + others.map((p) =>
-        '<button class="busted-pick" data-act="missionCaught" data-who="' + p.id + '">' + avatar(p, 'sm') + '<span>' + esc(p.name) + '</span></button>').join('') + '</div>' +
-      '<div class="row" style="gap:8px">' +
-        '<button class="cta ghost" data-act="missionCaught" data-who="">' + T('Nobody \u2014 I bottled it') + '</button>' +
-        '<button class="cta ghost" data-act="bustedClose">' + T('Cancel') + '</button>' +
-      '</div>' +
+      '<p class="busted-sub">' + T('Only bros who still have an accusation') + '</p>' +
+      broList('missionCaught', 'who', armed) +
+      '<button class="cta ghost" data-act="missionCaught" data-who="">' + T('Nobody \u2014 I bottled it') + '</button>' +
+      '<button class="cta ghost" data-act="bustedClose">' + T('Cancel') + '</button>' +
     '</div>';
+  }
+
+  function misfirePicker() {
+    return '<div class="busted-box misfire">' +
+      '<p class="busted-q">' + T('Who did you accuse?') + '</p>' +
+      '<p class="busted-sub">' + T('This burns your accusation. Nobody learns the mission.') + '</p>' +
+      broList('missionMisfire', 'at') +
+      '<button class="cta ghost" data-act="accuseClose">' + T('Cancel') + '</button>' +
+    '</div>';
+  }
+
+  // Everyone's rung and everyone's remaining shot, in the open. Knowing who is one
+  // away, and who can still stop them, is the whole tension.
+  function liveBoard(gt) {
+    return '<div class="live-board">' +
+      '<h3 class="feed-title">' + T('Where everyone is') + '</h3>' +
+      gt.board.map((row) => {
+        const p = player(row.playerId);
+        if (!p) return '';
+        const won = row.tier === 'done';
+        return '<div class="lb-row' + (won ? ' won' : '') + (row.playerId === state.me.id ? ' me' : '') + '">' +
+          avatar(p, 'xs') +
+          '<span class="lb-name">' + esc(p.name) + '</span>' +
+          (row.cooling ? '<span class="lb-cool">' + icon('clock', 13) + '</span>' : '') +
+          '<span class="lb-tier t-' + row.tier + '">' + (won ? T('Won') : T(TIER_NAME[row.tier])) + '</span>' +
+          '<span class="lb-tok' + (row.tokens > 0 ? '' : ' spent') + '" title="' + T('Accusations left') + '">' +
+            icon('eye', 14) + row.tokens + '</span>' +
+          (row.catches ? '<span class="lb-catch">' + row.catches + '</span>' : '') +
+        '</div>';
+      }).join('') +
+    '</div>';
+  }
+
+  function feedLine(e) {
+    const who = player(e.actorId);
+    const name = who ? esc(who.name) : '?';
+    if (e.type === 'refresh') return T('Last stand: everyone out of accusations gets one back');
+    if (e.type === 'misfire') {
+      const at = e.atId ? player(e.atId) : null;
+      return at ? T('{name} accused {other} and got it wrong', { name, other: esc(at.name) })
+                : T('{name} accused someone and got it wrong', { name });
+    }
+    if (e.type === 'win') return T('{name} landed the hard one and took the night', { name });
+    if (e.type === 'caught') {
+      const by = e.byId ? player(e.byId) : null;
+      return by ? T('{name} was caught by {other}', { name, other: esc(by.name) })
+                : T('{name} got caught', { name });
+    }
+    return e.toTier === 'hard'
+      ? T('{name} is through to the hard one \u2014 one from the win', { name })
+      : T('{name} nailed the {tier} one', { name, tier: T(TIER_NAME[e.tier] || 'Easy').toLowerCase() });
   }
 
   function gotchaFeed(gt) {
     if (!gt.feed.length) return '<p class="feed-empty">' + T('Nothing has happened yet. Go and do something.') + '</p>';
-    return '<div class="feed">' + gt.feed.slice(0, 12).map((e) => {
-      const who = player(e.actorId);
-      const by = e.byId ? player(e.byId) : null;
-      return '<div class="feed-row ' + e.type + '">' +
-        (who ? avatar(who, 'xs') : '') +
-        '<div class="feed-text">' +
-          '<b>' + esc(who ? who.name : '?') + '</b> ' +
-          (e.type === 'done' ? T('pulled one off') : (by ? T('got caught by {name}', { name: esc(by.name) }) : T('got caught'))) +
-          (e.text ? '<i>\u201c' + esc(loc(e.text, e.textHe)) + '\u201d</i>' : '<i class="hushed">' + T('saved for the end') + '</i>') +
+    return '<div class="feed">' + gt.feed.slice(0, 14).map((e) =>
+      '<div class="feed-row ' + e.type + (e.pending ? ' pending' : '') + '">' +
+        (player(e.actorId) ? avatar(player(e.actorId), 'xs') : '') +
+        '<div class="feed-text">' + feedLine(e) +
+          (e.text ? '<i>\u201c' + esc(loc(e.text, e.textHe)) + '\u201d</i>'
+            : (e.type === 'done' || e.type === 'caught' || e.type === 'win'
+                ? '<i class="hushed">' + T('saved for the end') + '</i>' : '')) +
         '</div>' +
-      '</div>';
-    }).join('') + '</div>';
+      '</div>').join('') + '</div>';
   }
 
   function gotchaOver(gt) {
-    const board = gt.board || [];
     const win = gt.winnerId ? player(gt.winnerId) : null;
+    const t = gt.titles || {};
+    const titleRow = (key, label, note) => {
+      const ids = t[key] || [];
+      if (!ids.length) return '';
+      return '<div class="title-row"><span class="title-name">' + T(label) + '</span>' +
+        '<span class="title-who">' + ids.map((id) => {
+          const p = player(id); return p ? avatar(p, 'xs') + '<b>' + esc(p.name) + '</b>' : '';
+        }).join('') + '</span>' +
+        '<span class="title-note">' + T(note) + '</span></div>';
+    };
     return '<div class="gotcha-end">' +
       (win
-        ? '<div class="winner-card">' + avatar(win, 'lg') + '<p class="winner-name">' + esc(win.name) + '</p><p class="winner-sub">' + T('got away with the most') + '</p></div>'
-        : '<p class="winner-sub">' + T('Nobody got away with anything.') + '</p>') +
-      '<div class="board">' + board.map((row, i) => {
-        const p = player(row.playerId);
-        if (!p) return '';
-        return '<div class="board-row">' +
-          '<span class="board-rank">' + (i + 1) + '</span>' + avatar(p, 'xs') +
-          '<span class="board-name">' + esc(p.name) + '</span>' +
-          '<span class="board-bits">' + T('{a} nailed \u00B7 {b} busted \u00B7 {c} caught', { a: row.done, b: row.caught, c: row.catches }) + '</span>' +
-          '<span class="board-score">' + row.score + '</span>' +
-        '</div>';
-      }).join('') + '</div>' +
+        ? '<div class="winner-card">' + avatar(win, 'lg') +
+            '<p class="winner-name">' + esc(win.name) + '</p>' +
+            '<p class="winner-sub">' + T('climbed all three and got away with it') + '</p>' +
+            '<div class="win-ladder">' + (gt.winLadder || []).map((m) =>
+              '<div class="wl-row"><span class="mission-level lvl-' + m.tier + '">' + T(TIER_NAME[m.tier]) + '</span>' +
+              '<span>' + esc(loc(m.text, m.textHe)) + '</span></div>').join('') + '</div>' +
+          '</div>'
+        : '<p class="winner-sub">' + T('Nobody made it to the top.') + '</p>') +
+      '<div class="titles">' +
+        titleRow('detective', 'The detective', 'most bros caught') +
+        titleRow('trigger', 'Quick on the trigger', 'most wrong accusations') +
+        titleRow('unbroken', 'Took it on the chin', 'caught the most and kept going') +
+      '</div>' +
       '<h3 class="feed-title">' + T('Everything that happened') + '</h3>' +
       gotchaFeed(gt) +
       (state.me.isHost
@@ -2041,7 +2172,7 @@
     const head = gameBand('gotcha', T('Don\u2019t Get Got'), [], muteButton());
     const body = gt.step === 'over' ? gotchaOver(gt) : gotchaPlay(gt);
     const hostBar = gt.step === 'play' && state.me.isHost
-      ? '<button class="cta ghost small-end" data-act="gotchaEnd">' + T('Call it and show the scores') + '</button>' : '';
+      ? '<button class="cta ghost small-end" data-act="gotchaEnd">' + T('Call it and show the titles') + '</button>' : '';
     return gameScreen('gotcha-screen', head, body + hostBar);
   }
 
@@ -2581,14 +2712,18 @@
     askClose() { ui.asking = false; ui.ask = ''; ui.askQ = ''; ui.askLow = ''; ui.askHigh = ''; render(); },
 
     // don't get got
-    gotchaCount(el) { send('setGotchaCount', { count: Number(el.dataset.count) }); },
-    gotchaLevel(el) { send('toggleGotchaLevel', { level: el.dataset.level }); },
+    gotchaTokens(el) { send('setGotchaTokens', { n: Number(el.dataset.n) }); },
+    gotchaRerolls(el) { send('setGotchaRerolls', { n: Number(el.dataset.n) }); },
+    gotchaCooldown(el) { send('setGotchaCooldown', { n: Number(el.dataset.n) }); },
     gotchaReveal() { send('setGotchaReveal', { on: !state.room.settings.gotchaRevealNow }); },
-    gotchaAutoEnd() { send('setGotchaAutoEnd', { on: !state.room.settings.gotchaAutoEnd }); },
+    gotchaRefresh() { send('setGotchaRefresh', { on: !state.room.settings.gotchaFinalRefresh }); },
     missionDone() { ui.peeking = false; send('missionDone'); },
-    bustedOpen() { ui.busted = true; ui.peeking = false; render(); },
+    bustedOpen() { ui.busted = true; ui.accusing = false; ui.peeking = false; render(); },
     bustedClose() { ui.busted = false; render(); },
+    accuseOpen() { ui.accusing = true; ui.busted = false; ui.peeking = false; render(); },
+    accuseClose() { ui.accusing = false; render(); },
     missionCaught(el) { ui.busted = false; ui.peeking = false; send('missionCaught', { byId: el.dataset.who || null }); },
+    missionMisfire(el) { ui.accusing = false; send('missionMisfire', { atId: el.dataset.at || null }); },
     missionUndo() { send('missionUndo'); },
     missionReroll() { ui.peeking = false; send('missionReroll'); },
     gotchaEnd() { if (!confirmTap('gotchaend')) return; send('gotchaEnd'); },
@@ -3008,6 +3143,14 @@
         lastSecond = key;
         Sound.play('tick');
       }
+    }
+    // Don't Get Got has two counting-down things on screen: the five-second undo and
+    // the cooldown after a catch. Neither gets a broadcast per second, so they only
+    // move if the page repaints itself.
+    const gt = state.gotcha;
+    if (gt && gt.step === 'play') {
+      if (gt.pending && gt.pending.until > now()) active = true;
+      if (!gt.mission && gt.coolUntil && gt.coolUntil > now()) active = true;
     }
     if (active) render();
   }, 250);

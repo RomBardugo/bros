@@ -1,5 +1,6 @@
 'use strict';
 // The two companion games: the rules that would be expensive to get wrong.
+const { ALL_MISSIONS: ALL } = require('./missions');
 const { createStore, drawNumbers, scoreGuess, SCALE_CATEGORIES } = require('./rooms.js');
 
 let fails = 0;
@@ -69,66 +70,196 @@ console.log('\n-- scoring an ordering --');
   ok('and gets nothing exactly right', rev.exact === 0);
 }
 
-console.log('\n-- Don\u2019t Get Got --');
+console.log('\n-- Don\u2019t Get Got: the climb --');
 {
-  const { room, act, see } = build(4);
+  const { room, act, see, tick: _t, run } = build(4);
   act(0, 'setGame', { game: 'gotcha' });
-  act(0, 'setGotchaCount', { count: 2 });
   act(0, 'start');
-  ok('everyone starts with a mission', room.players.every((p) => room.gotcha.active[p.id]));
+  const ids = room.players.map((p) => p.id);
+  ok('everyone starts on the bottom rung', ids.every((id) => room.gotcha.tier[id] === 'easy'));
+  ok('with one mission each, and it is an easy one', ids.every((id) => room.gotcha.active[id].tier === 'easy'));
+  ok('and one accusation each', ids.every((id) => room.gotcha.tokens[id] === 1));
+  ok('there is no score anywhere in what a phone sees', !/"score"/.test(JSON.stringify(see(0).gotcha)));
+
   const mine = see(0).gotcha.mission;
   ok('my phone shows me my own mission', !!mine && !!mine.text);
-  const theirs = JSON.stringify(see(1).gotcha);
-  ok('MY MISSION IS NOT IN ANYONE ELSE\u2019S STATE', !theirs.includes(mine.text));
-  ok('nor is the raw mission table', !JSON.stringify(see(1)).includes(see(0).gotcha.mission.text));
+  ok('MY MISSION IS NOT IN ANYONE ELSE\u2019S STATE', !JSON.stringify(see(1).gotcha).includes(mine.text));
+  ok('but my rung is public', see(1).gotcha.board.find((b) => b.playerId === ids[0]).tier === 'easy');
+  ok('and so is whether I still have a shot', see(1).gotcha.board.find((b) => b.playerId === ids[0]).tokens === 1);
 
-  const before = see(0).gotcha.mission.text;
+  act(0, 'missionDone'); run(6000);
+  ok('an easy one done puts me on medium', room.gotcha.tier[ids[0]] === 'medium');
+  ok('and deals a medium mission', room.gotcha.active[ids[0]].tier === 'medium');
+  act(0, 'missionDone'); run(6000);
+  ok('a medium one done puts me on hard', room.gotcha.tier[ids[0]] === 'hard');
+  ok('the room can see I am one away', see(1).gotcha.board.find((b) => b.playerId === ids[0]).tier === 'hard');
+  ok('the game is still running', room.gotcha.step === 'play');
+  act(0, 'missionDone'); run(6000);
+  ok('the hard one wins the night', room.gotcha.step === 'over', 'step=' + room.gotcha.step);
+  ok('and names the winner', see(1).gotcha.winnerId === ids[0]);
+  ok('the winner\u2019s three missions are shown', (see(1).gotcha.winLadder || []).length === 3);
+  ok('one from each rung, in order',
+     JSON.stringify((see(1).gotcha.winLadder || []).map((m) => m.tier)) === JSON.stringify(['easy', 'medium', 'hard']));
+}
+
+console.log('\n-- the five-second window --');
+{
+  const { room, act, see, tick: _t, run } = build(3);
+  act(0, 'setGame', { game: 'gotcha' }); act(0, 'start');
+  const ids = room.players.map((p) => p.id);
+  const first = see(0).gotcha.mission.text;
   act(0, 'missionDone');
-  ok('completing it scores a point', room.gotcha.done[room.players[0].id] === 1);
-  ok('and deals a fresh one', see(0).gotcha.mission && see(0).gotcha.mission.text !== before);
-  ok('the room is told what the mission was', see(1).gotcha.feed[0].text === before, 'feed: ' + see(1).gotcha.feed[0].text);
-  ok('and who did it', see(1).gotcha.feed[0].actorId === room.players[0].id);
-
-  ok('an undo is offered for a moment', !!see(0).gotcha.undoable);
+  ok('an undo is offered straight away', !!see(0).gotcha.pending);
+  ok('the room sees the entry as not yet settled', see(1).gotcha.feed[0].pending === true);
   act(0, 'missionUndo');
-  ok('undo puts the point back', room.gotcha.done[room.players[0].id] === 0);
-  ok('and hands back the same mission', see(0).gotcha.mission.text === before);
-  ok('and takes the entry out of the feed', see(1).gotcha.feed.length === 0);
+  ok('undo puts me back on easy', room.gotcha.tier[ids[0]] === 'easy');
+  ok('and hands back the very same mission', see(0).gotcha.mission.text === first);
+  ok('and clears the feed', see(1).gotcha.feed.length === 0);
+
+  act(0, 'missionDone'); run(6000);
+  ok('after five seconds the undo is gone', !see(0).gotcha.pending);
+  ok('and the server refuses a late one', /too late/i.test(threw(() => act(0, 'missionUndo')) || ''));
+  ok('the entry is settled for the room', see(1).gotcha.feed[0].pending === false);
 }
 {
-  const { room, act, see, tick } = build(3);
+  // The win must not land until the window is up, or a mis-tap ends the night.
+  const { room, act, see, tick: _t, run } = build(3);
   act(0, 'setGame', { game: 'gotcha' }); act(0, 'start');
+  act(0, 'missionDone'); run(6000);
+  act(0, 'missionDone'); run(6000);
   act(0, 'missionDone');
-  tick(6000);
-  ok('after five seconds the undo is gone', !see(0).gotcha.undoable);
-  ok('and the server refuses a late one', /too late/i.test(threw(() => act(0, 'missionUndo')) || ''), threw(() => act(0, 'missionUndo')) || 'allowed');
+  ok('a hard mission tapped by mistake has NOT ended the game', room.gotcha.step === 'play');
+  act(0, 'missionUndo');
+  ok('and the undo keeps the night alive', room.gotcha.step === 'play' && room.gotcha.tier[room.players[0].id] === 'hard');
+  act(0, 'missionDone'); run(6000);
+  ok('tapping it again and waiting does win', room.gotcha.step === 'over');
 }
+
+console.log('\n-- getting caught --');
 {
-  const { room, act, see } = build(3);
+  const { room, act, see, tick: _t, run } = build(4);
   act(0, 'setGame', { game: 'gotcha' }); act(0, 'start');
-  const catcher = room.players[2].id;
-  act(0, 'missionCaught', { byId: catcher });
-  ok('being caught costs the mission', room.gotcha.caught[room.players[0].id] === 1);
-  ok('and pays the bro who caught you', room.gotcha.catches[catcher] === 1);
-  ok('the feed names the catcher', see(1).gotcha.feed[0].byId === catcher);
+  const ids = room.players.map((p) => p.id);
+  act(0, 'missionDone'); run(6000);      // player 0 is on medium
+  const beforeTier = room.gotcha.tier[ids[0]];
+  const burnt = see(0).gotcha.mission.text;
+  act(0, 'missionCaught', { byId: ids[2] }); run(6000);
+  ok('being caught does NOT knock me down a rung', room.gotcha.tier[ids[0]] === beforeTier, room.gotcha.tier[ids[0]]);
+  ok('the mission burns and a new one comes at the same level', room.gotcha.active[ids[0]].tier === beforeTier);
+  ok('and it is a different mission', room.gotcha.active[ids[0]].text !== burnt);
+  ok('the catcher KEEPS their accusation', room.gotcha.tokens[ids[2]] === 1);
+  ok('and earns a swap', room.gotcha.rerolls[ids[2]] === 2);
+  ok('the catch is counted', room.gotcha.catches[ids[2]] === 1);
+  ok('the feed names both of them', see(1).gotcha.feed[0].actorId === ids[0] && see(1).gotcha.feed[0].byId === ids[2]);
+  ok('and says which rung it was on', see(1).gotcha.feed[0].tier === beforeTier);
+  ok('nobody can catch themselves', /yourself/i.test(threw(() => act(1, 'missionCaught', { byId: ids[1] })) || ''));
 }
 {
-  const { room, act, see } = build(3);
+  // A bro who has already fired and missed cannot be named as the catcher.
+  const { room, act, run } = build(3);
+  act(0, 'setGame', { game: 'gotcha' }); act(0, 'start');
+  const ids = room.players.map((p) => p.id);
+  act(2, 'missionMisfire', { atId: ids[1] }); run(6000);
+  ok('a spent bro has no accusation', room.gotcha.tokens[ids[2]] === 0);
+  const msg = threw(() => act(0, 'missionCaught', { byId: ids[2] }));
+  ok('and cannot be named as the one who caught you', /no accusation/i.test(msg || ''), msg || 'allowed');
+  ok('nor do they quietly collect a swap', room.gotcha.rerolls[ids[2]] === 1);
+  act(0, 'missionCaught', { byId: null }); run(6000);
+  ok('owning up with nobody to blame still works', room.gotcha.caught[ids[0]] === 1);
+}
+
+console.log('\n-- the one accusation --');
+{
+  const { room, act, see, tick: _t, run } = build(3);
+  act(0, 'setGame', { game: 'gotcha' }); act(0, 'start');
+  const ids = room.players.map((p) => p.id);
+  act(0, 'missionMisfire', { atId: ids[1] });
+  ok('a miss burns the shot', room.gotcha.tokens[ids[0]] === 0);
+  ok('the room is told', see(1).gotcha.feed[0].type === 'misfire');
+  ok('but NOT what anyone was doing', see(1).gotcha.feed[0].text === null);
+  act(0, 'missionUndo');
+  ok('undo gives the shot back', room.gotcha.tokens[ids[0]] === 1);
+  act(0, 'missionMisfire', { atId: ids[1] }); run(6000);
+  const msg = threw(() => act(0, 'missionMisfire', { atId: ids[2] }));
+  ok('a second miss is refused', /no accusation/i.test(msg || ''), msg || 'allowed');
+  ok('and it never goes below zero', room.gotcha.tokens[ids[0]] === 0);
+  ok('nobody can accuse themselves', /yourself/i.test(threw(() => act(1, 'missionMisfire', { atId: ids[1] })) || ''));
+  // One shot for the whole room, not one per rival.
+  ok('the shot is one for the night, not one per bro', room.gotcha.tokens[ids[0]] === 0);
+}
+{
+  const { room, act } = build(3);
+  act(0, 'setGame', { game: 'gotcha' });
+  act(0, 'setGotchaTokens', { n: 3 });
+  act(0, 'start');
+  ok('the host can hand out more shots', room.gotcha.tokens[room.players[0].id] === 3);
+}
+
+console.log('\n-- the last stand --');
+{
+  const { room, act, see, tick: _t, run } = build(4);
+  act(0, 'setGame', { game: 'gotcha' });
+  act(0, 'setGotchaRefresh', { on: true });
+  act(0, 'start');
+  const ids = room.players.map((p) => p.id);
+  act(1, 'missionMisfire', { atId: ids[0] }); run(6000);
+  act(2, 'missionMisfire', { atId: ids[0] }); run(6000);
+  ok('two bros are out of shots', room.gotcha.tokens[ids[1]] === 0 && room.gotcha.tokens[ids[2]] === 0);
+  act(0, 'missionDone'); run(6000);
+  ok('nothing happens on the way to medium', room.gotcha.tokens[ids[1]] === 0);
+  act(0, 'missionDone'); run(6000);
+  ok('reaching hard reloads the empty bros', room.gotcha.tokens[ids[1]] === 1 && room.gotcha.tokens[ids[2]] === 1);
+  ok('but not the ones who still had one', room.gotcha.tokens[ids[3]] === 1);
+  ok('and the room is told', see(1).gotcha.feed.some((e) => e.type === 'refresh'));
+  const was = room.gotcha.tokens[ids[1]];
+  act(1, 'missionMisfire', { atId: ids[0] }); run(6000);
+  act(3, 'missionDone'); run(6000);
+  act(3, 'missionDone'); run(6000);
+  ok('it only ever happens once', room.gotcha.tokens[ids[1]] === 0);
+}
+{
+  const { room, act, run } = build(3);
+  act(0, 'setGame', { game: 'gotcha' }); act(0, 'start');   // refresh off by default
+  const ids = room.players.map((p) => p.id);
+  act(1, 'missionMisfire', { atId: ids[0] }); run(6000);
+  act(0, 'missionDone'); run(6000);
+  act(0, 'missionDone'); run(6000);
+  ok('with the setting off, nobody is reloaded', room.gotcha.tokens[ids[1]] === 0);
+}
+
+console.log('\n-- cooling off --');
+{
+  const { room, act, see, run } = build(3);
+  act(0, 'setGame', { game: 'gotcha' });
+  act(0, 'setGotchaCooldown', { n: 180 });
+  act(0, 'start');
+  const ids = room.players.map((p) => p.id);
+  act(0, 'missionCaught', { byId: ids[1] }); run(6000);
+  ok('a caught bro has no mission for now', !room.gotcha.active[ids[0]]);
+  ok('and is told when it opens', see(0).gotcha.coolUntil > 0);
+  ok('the room can see they are cooling off', see(1).gotcha.board.find((b) => b.playerId === ids[0]).cooling === true);
+  run(181000);
+  ok('the next mission arrives on its own', !!room.gotcha.active[ids[0]]);
+  ok('at the same level', room.gotcha.active[ids[0]].tier === 'easy');
+  ok('and the cooling flag clears', see(0).gotcha.coolUntil === 0);
+}
+{
+  const { act } = build(3);
+  act(0, 'setGame', { game: 'gotcha' });
+  ok('a bad cooldown is refused', /0, 3 or 5/i.test(threw(() => act(0, 'setGotchaCooldown', { n: 42 })) || ''));
+}
+
+console.log('\n-- the rest of it --');
+{
+  const { room, act, see, tick: _t, run } = build(3);
   act(0, 'setGame', { game: 'gotcha' });
   act(0, 'setGotchaReveal', { on: false });
   act(0, 'start');
-  act(0, 'missionDone');
-  ok('with the late-reveal setting, the feed says what happened', see(1).gotcha.feed[0].type === 'done');
+  act(0, 'missionDone'); run(6000);
+  ok('with late reveal, the room hears what happened', see(1).gotcha.feed[0].type === 'done');
   ok('but not what the mission was', see(1).gotcha.feed[0].text === null);
   act(0, 'gotchaEnd');
   ok('and the summary finally tells everyone', see(1).gotcha.feed[0].text !== null);
-}
-{
-  const { room, act, see } = build(3);
-  act(0, 'setGame', { game: 'gotcha' }); act(0, 'setGotchaCount', { count: 1 }); act(0, 'start');
-  act(0, 'missionDone');
-  ok('reaching the target ends it', room.gotcha.step === 'over');
-  ok('and names a winner', see(0).gotcha.winnerId === room.players[0].id);
 }
 {
   const { room, act, see } = build(3);
@@ -136,13 +267,64 @@ console.log('\n-- Don\u2019t Get Got --');
   const first = see(0).gotcha.mission.text;
   act(0, 'missionReroll');
   ok('a swap gives a different mission', see(0).gotcha.mission.text !== first);
-  ok('and uses up the only free swap', see(0).gotcha.rerolls === 0);
+  ok('at the same level', see(0).gotcha.mission.tier === 'easy');
+  ok('and uses up the free swap', see(0).gotcha.rerolls === 0);
   ok('a second swap is refused', /no swaps/i.test(threw(() => act(0, 'missionReroll')) || ''));
+}
+{
+  // A room that burns through a tier must never see a blank card.
+  const { room, act, run } = build(3);
+  act(0, 'setGame', { game: 'gotcha' });
+  act(0, 'setGotchaRerolls', { n: 3 });
+  act(0, 'start');
+  const ids = room.players.map((p) => p.id);
+  let blank = 0;
+  for (let i = 0; i < 60; i++) {
+    act(0, 'missionCaught', { byId: null }); run(6000);
+    if (!room.gotcha.active[ids[0]]) blank++;
+  }
+  ok('sixty catches in a row and still a mission every time', blank === 0, blank + ' blanks');
+  ok('and always one from the right tier', room.gotcha.active[ids[0]].tier === 'easy');
+}
+{
+  // Some missions need a fourth bro in the room to be possible at all. A room of
+  // three must never be handed one: it is a card they cannot play, and the whole
+  // game is on trust, so a dead card is a bro stuck on a rung for ever.
+  const { room, act, run } = build(3);
+  act(0, 'setGame', { game: 'gotcha' });
+  act(0, 'setGotchaRerolls', { n: 3 });
+  act(0, 'start');
+  const ids = room.players.map((p) => p.id);
+  const seen = [];
+  for (const tier of ['easy', 'medium', 'hard']) {
+    // Walk this bro up to the tier, then churn it.
+    while (room.gotcha.tier[ids[0]] !== tier) { act(0, 'missionDone'); run(6000); }
+    for (let i = 0; i < 40; i++) {
+      seen.push(room.gotcha.active[ids[0]]);
+      act(0, 'missionCaught', { byId: null }); run(6000);
+    }
+  }
+  const tooBig = seen.filter((m) => !m || ALL.find((x) => x.id === m.missionId).minPlayers > 3);
+  ok('a room of three is never handed a four-bro mission', tooBig.length === 0, tooBig.length + ' of ' + seen.length);
+  const tiersSeen = new Set(seen.map((m) => m.tier));
+  ok('and it still gets cards on all three rungs', tiersSeen.size === 3, [...tiersSeen].join(','));
+}
+{
+  const { room, act, see, tick: _t, run } = build(4);
+  act(0, 'setGame', { game: 'gotcha' }); act(0, 'start');
+  const ids = room.players.map((p) => p.id);
+  act(0, 'missionDone'); run(6000);
+  act(1, 'missionCaught', { byId: ids[0] }); run(6000);
+  act(0, 'gotchaEnd');
+  const t = see(0).gotcha.titles;
+  ok('the detective title goes to the one who caught someone', t.detective.includes(ids[0]));
+  ok('nobody is crowned trigger-happy when nobody misfired', t.trigger.length === 0);
+  ok('the one who took a hit is named', t.unbroken.includes(ids[1]));
 }
 {
   const { act } = build(2);
   act(0, 'setGame', { game: 'gotcha' });
-  ok('two bros is not a game', /at least 3/i.test(threw(() => act(0, 'start')) || ''), threw(() => act(0, 'start')) || 'allowed');
+  ok('two bros is not a game', /at least 3/i.test(threw(() => act(0, 'start')) || ''));
 }
 
 console.log('\n-- Number Scale --');

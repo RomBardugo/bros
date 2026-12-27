@@ -65,10 +65,15 @@ const threw = (fn) => { try { fn(); return null; } catch (e) { return e.message;
   const { room, act, run } = build(4);
   act(0, 'setGame', { game: 'imposter' }); act(0, 'start');
   const before = room.imposter.participants.length;
-  act(3, 'sitOut');
+  // Bow out a crew member on purpose. A room that loses its only imposter has no
+  // round left to run, so it ends there, correctly - picking a bro at random made
+  // this check fail about one run in four.
+  const crew = room.players.findIndex((p) => !room.imposter.imposters.includes(p.id));
+  const gone = room.players[crew].id;
+  act(crew, 'sitOut');
   ok('imposter drops them from the round', room.imposter.participants.length === before - 1);
-  ok('and from the speaking order', !room.imposter.order.includes(room.players[3].id));
-  for (let i = 0; i < 3; i++) act(i, 'peek');
+  ok('and from the speaking order', !room.imposter.order.includes(gone));
+  for (let i = 0; i < 4; i++) if (i !== crew) act(i, 'peek');
   ok('the round starts without waiting for them', room.imposter.step === 'talk', 'step=' + room.imposter.step);
 }
 // ---- Charades ----

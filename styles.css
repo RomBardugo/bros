@@ -866,19 +866,80 @@ button.gc:active { transform: scale(.97); }
 /* The mission card is the whole game, so it gets the space. Face down by default:
    in a room this close together, a glance over a shoulder ends the round. */
 .gotcha { display: flex; flex-direction: column; gap: 14px; }
-.gotcha-tally { display: flex; gap: 8px; }
-.tally-bit { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; background: var(--cream-2); border: var(--line); border-radius: 14px; padding: 8px 4px; font-size: 11px; font-weight: 800; color: var(--muted); text-align: center; line-height: 1.2; }
-.tally-bit b { font-family: var(--display); font-size: 24px; color: var(--ink); }
-.gotcha-goal { margin: 0; text-align: center; font-weight: 800; color: var(--muted); font-size: 14px; }
+/* The three rungs. The whole game is "how close is everyone", so a bro should never
+   have to work out where they are. */
+.rungs { display: flex; gap: 6px; }
+.rung { flex: 1; display: flex; align-items: center; justify-content: center; gap: 4px; border: 3px solid var(--ink); border-radius: 99px; padding: 7px 4px; font-size: 12px; font-weight: 900; text-transform: uppercase; letter-spacing: .03em; background: var(--off); color: var(--muted); }
+.rung.done { background: var(--mint); color: var(--ink); }
+.rung.done svg { stroke: var(--ink); }
+.rung.on { background: var(--ink); color: var(--cream); box-shadow: 3px 3px 0 rgba(0,0,0,.18); }
+.rung.on.r-hard { background: var(--heart); color: #fff; }
+.gotcha-goal { margin: 0; text-align: center; font-weight: 900; color: var(--muted); font-size: 14px; }
+.gotcha-goal.last { color: var(--heart); }
+
+/* What you have left to spend: one accusation, and your swaps. */
+.gotcha-kit { display: flex; gap: 8px; }
+.kit { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; border: 3px solid var(--ink); border-radius: 14px; padding: 7px 6px; font-size: 13px; font-weight: 800; background: #fff; }
+.kit svg { stroke: currentColor; }
+.kit.spent { background: var(--off); color: var(--muted); opacity: .75; }
+
+.mission-card.cooling { background: var(--off); color: var(--muted); min-height: 150px; gap: 4px; }
+.mission-card.cooling svg { stroke: currentColor; }
+.cool-head { margin: 0; font-weight: 900; font-size: 15px; }
+.cool-clock { margin: 0; font-family: var(--display); font-size: 46px; font-weight: 900; color: var(--ink); line-height: 1; }
+.cool-sub { margin: 0; font-size: 13px; font-weight: 700; }
+
+.misfire-btn { font-size: 14px; }
+.busted-sub { margin: -4px 0 0; text-align: center; font-size: 13px; font-weight: 700; color: var(--muted); }
+.busted-none { margin: 0; text-align: center; font-weight: 800; color: var(--muted); }
+
+/* Everyone's rung and everyone's remaining shot, in the open: knowing who is one away
+   and who can still stop them is the whole tension. Mission text never appears here. */
+.live-board { display: flex; flex-direction: column; gap: 6px; }
+.lb-row { display: flex; align-items: center; gap: 8px; background: #fff; border: 3px solid var(--ink); border-radius: 13px; padding: 7px 10px; }
+.lb-row.me { background: var(--cream-2); }
+.lb-row.won { background: var(--yellow); }
+.lb-name { flex: 1; font-weight: 900; font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-cool svg { stroke: var(--muted); }
+.lb-tier { font-size: 11px; font-weight: 900; text-transform: uppercase; border: 2.5px solid var(--ink); border-radius: 99px; padding: 2px 8px; background: var(--off); }
+.lb-tier.t-medium { background: var(--yellow); }
+.lb-tier.t-hard { background: var(--heart); color: #fff; }
+.lb-tier.t-done { background: var(--mint); }
+.lb-tok { display: inline-flex; align-items: center; gap: 3px; font-size: 13px; font-weight: 900; }
+.lb-tok svg { stroke: var(--ink); }
+.lb-tok.spent { opacity: .3; }
+.lb-catch { font-size: 12px; font-weight: 900; background: var(--ink); color: var(--cream); border-radius: 99px; padding: 1px 7px; }
+
+.feed-row.misfire { background: #FFF7E6; }
+.feed-row.win { background: var(--yellow); }
+.feed-row.refresh { background: var(--grape); color: #fff; }
+.feed-row.refresh .feed-text i { color: rgba(255,255,255,.8); }
+/* Not settled yet: true for its owner, not yet true for the room. */
+.feed-row.pending { opacity: .6; border-style: dashed; }
+
+.win-ladder { display: flex; flex-direction: column; gap: 6px; width: 100%; margin-top: 10px; }
+.wl-row { display: flex; align-items: center; gap: 8px; background: rgba(255,255,255,.65); border: 2.5px solid var(--ink); border-radius: 11px; padding: 6px 9px; font-size: 13px; font-weight: 800; text-align: start; }
+.wl-row .mission-level { font-size: 10px; padding: 2px 8px; flex: none; }
+
+.titles { display: flex; flex-direction: column; gap: 7px; }
+.title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: #fff; border: 3px solid var(--ink); border-radius: 14px; padding: 8px 11px; }
+.title-name { font-family: var(--display); font-size: 15px; font-weight: 900; }
+.title-who { display: flex; align-items: center; gap: 5px; font-size: 14px; font-weight: 900; }
+.title-note { flex: 1; text-align: end; font-size: 11px; font-weight: 700; color: var(--muted); }
 
 .mission-card { position: relative; min-height: 170px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 20px 18px; border: var(--line); border-radius: 22px; background: var(--coral); box-shadow: 5px 5px 0 var(--ink); color: #fff; text-align: center; }
 .mission-card.open { background: #fff; color: var(--ink); }
 .mission-card.done { background: var(--off); color: var(--muted); min-height: 90px; font-weight: 800; }
 .mission-level { align-self: center; font-size: 12px; font-weight: 900; text-transform: uppercase; letter-spacing: .06em; padding: 4px 12px; border-radius: 99px; border: 3px solid var(--ink); background: #fff; color: var(--ink); }
-.mission-card.open .lvl-easy { background: var(--mint); }
-.mission-card.open .lvl-medium { background: var(--yellow); }
-.mission-card.open .lvl-chaos { background: var(--heart); color: #fff; }
+.lvl-easy { background: var(--mint); }
+.lvl-medium { background: var(--yellow); }
+.lvl-hard { background: var(--heart); color: #fff; }
+/* Missions run from a dozen words to a short paragraph, and the card has to hold the
+   longest one without pushing "I did it" off the bottom of a phone. The type steps
+   down as the text grows, set from the character count on the server. */
 .mission-text { margin: 0; font-family: var(--display); font-size: 22px; font-weight: 800; line-height: 1.25; }
+.mission-text.long { font-size: 18px; line-height: 1.3; }
+.mission-text.xlong { font-size: 15.5px; line-height: 1.35; }
 .mission-hide { display: flex; flex-direction: column; align-items: center; gap: 8px; font-weight: 800; font-size: 15px; opacity: .95; }
 .mission-hide svg { stroke: currentColor; }
 .mission-peek { position: absolute; inset: 0; border: 0; background: transparent; border-radius: 22px; cursor: pointer; }
