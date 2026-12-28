@@ -12,6 +12,14 @@ const { statsPage } = require('./stats-page');
 const PUBLIC_DIR = [path.join(__dirname, 'public'), path.join(__dirname, '..', 'public')].find((d) => fs.existsSync(d)) || __dirname;
 const STATIC_FILES = new Set(['index.html', 'styles.css', 'app.js', 'i18n.js', 'sound.js', 'icon.svg', 'characters.js']);
 const ART_FILE = /^(characters|art)\/[a-z0-9-]+\.svg$/; // character pictures and illustrations
+const ANIMATED_ART = 'art/welcome-crew.svg';
+const STILL_ART = 'art/welcome-crew-still.svg'; // the same file, served without its animation
+
+// Take the <style> block out of an SVG. Used only for the home-screen crowd, so a
+// phone set to reduce motion gets the picture and none of the movement.
+function stripStyle(data) {
+  return Buffer.from(String(data).replace(/<style>[\s\S]*?<\/style>/, ''), 'utf8');
+}
 const MAX_BODY = 400 * 1024; // Guess Who pictures are shrunk on the phone first
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -137,7 +145,13 @@ function createServer() {
       }
       return serveStatic(req, res, '/');
     }
-    const file = path.join(PUBLIC_DIR, name);
+    // The home-screen crowd animates through a <style> block inside the SVG itself.
+    // Chromium does not pass prefers-reduced-motion into an SVG loaded as an <img>,
+    // so a phone that has asked for less movement asks for the "-still" name instead
+    // and gets the same file with that block taken out. One file on disk: a second
+    // copy of the art would drift from this one the first time it was touched.
+    const still = name === STILL_ART;
+    const file = path.join(PUBLIC_DIR, still ? ANIMATED_ART : name);
     fs.readFile(file, (err, data) => {
       if (err) {
         // Unknown paths fall back to the app so deep links still open it.
@@ -154,7 +168,7 @@ function createServer() {
         'Cache-Control': ext === '.svg' ? 'public, max-age=300' : 'no-cache', // phones pick up new code right after a deploy
         'X-Content-Type-Options': 'nosniff',
       });
-      res.end(req.method === 'HEAD' ? undefined : data);
+      res.end(req.method === 'HEAD' ? undefined : (still ? stripStyle(data) : data));
     });
   }
 

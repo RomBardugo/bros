@@ -647,10 +647,17 @@
 
   // ---------- screens: before joining ----------
 
+  // The crowd on the home screen moves. The animation lives in the SVG, and Chromium
+  // does not pass prefers-reduced-motion through to an SVG loaded as an <img>, so the
+  // page has to ask for the still one itself. The server serves it from the same file.
+  function stillArt() {
+    try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
+  }
+
   function welcomeScreen() {
     return '<div class="screen welcome">' +
       '<div class="welcome-top"><h1 class="welcome-logo">Bros</h1><p>' + T('Your friends. Your phones. Game on.') + '</p></div>' +
-      '<img class="welcome-art" src="/art/welcome-crew.svg" alt="' + T('Five friends in a group hug, with Bro in the middle') + '">' +
+      '<img class="welcome-art" src="/art/welcome-crew' + (stillArt() ? '-still' : '') + '.svg" alt="' + T('Five friends in a group hug, with Bro in the middle') + '">' +
       '<div class="welcome-go"><button class="cta cream big" data-act="toJoin">' + T('Let\u2019s play') + '</button></div>' +
     '</div>';
   }
