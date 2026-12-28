@@ -72,7 +72,7 @@
   const GOTCHA_TOKEN_CHOICES = [1, 2, 3];
   const GOTCHA_REROLL_CHOICES = [0, 1, 2, 3];
   const GOTCHA_COOLDOWNS = [[0, 'Straight away'], [180, '3 min'], [300, '5 min']];
-  const SCALE_CATS = ['Classic', 'Dates & friends', 'Awkward', 'Hypotheticals'];
+  const SCALE_CATS = ['Classic', 'Dates & friends', 'Embarrassing'];
   // The order the host sees them in. 18+ sits last, on its own, and is never on by
   // default: the server will not serve it unless it is picked here.
   const LIKELY_ROUND_CHOICES = [5, 10, 15, 20];

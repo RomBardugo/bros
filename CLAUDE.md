@@ -28,7 +28,7 @@ Plain Node.js (18+) with **no dependencies** and no build step. The layout is fl
 | `i18n.js` | Hebrew strings keyed by the English text (`I18N.HE`), plus `PATTERNS` for translating server error messages. |
 | `words.js` | Word pools as `[English, Hebrew]` pairs: `WORD_BANK` (Imposter, about 280 words in 14 categories) and `CHARADES_WORDS` (about 200). Duplicates in `CHARADES_WORDS` are removed when the file loads. |
 | `missions.js` | Don’t Get Got: 75 missions, 25 in each tier (easy, medium, hard), bilingual, with a `minPlayers` and a `category` each. Server-side only. Stable ids (`dgg-easy-01`), so a room never repeats one. |
-| `scale-prompts.js` | Number Scale: 32 prompts in four categories, each with its own 1-end and 100-end labels, bilingual. Server-side only. |
+| `scale-prompts.js` | Number Scale: 30 prompts in three categories (Classic, Dates & friends, Embarrassing), each with its own 1-end and 100-end labels, bilingual. Stable ids (`ns-classic-01`). Server-side only. |
 | `questions.js` | Most Likely To: 155 questions as `[English, Hebrew]` pairs in five categories (Friends, Family, Awkward, Grown-up, 18+). Server-side only, like `words.js`. Each gets a stable `id` so a room never repeats one. |
 | `analytics.js` | Counts what the room does, rolled up per day in memory. Takes events from `rooms.js` through the `onEvent` hook. Holds no list of events, so memory stays flat however long the server runs. |
 | `stats-page.js` | Builds the `/stats` page: plain server-rendered HTML, no scripts and no fonts, so it opens on a phone on bad wifi. |

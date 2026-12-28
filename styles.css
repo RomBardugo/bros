@@ -1004,6 +1004,10 @@ button.gc:active { transform: scale(.97); }
 .clue-label { font-size: 13px; font-weight: 800; color: var(--muted); line-height: 1.3; }
 .clue-entry .row { display: flex; align-items: stretch; }
 .clue-entry .field { flex: 1; min-width: 0; }
+/* .cta is width:100% flex:none, which is right for a button on its own line and
+   wrong next to an input: it took the whole row and pushed itself off the edge
+   of the phone - off the left edge in Hebrew, which clipped the button. */
+.clue-entry .row .cta { width: auto; flex: none; }
 .clue-board { display: flex; flex-direction: column; gap: 7px; }
 .clue-count { font-size: 13px; font-weight: 900; color: var(--muted); }
 .clue-row { display: flex; align-items: center; gap: 9px; background: #fff; border: 3px solid var(--ink); border-radius: 14px; padding: 8px 12px; }

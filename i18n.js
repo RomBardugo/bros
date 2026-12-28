@@ -95,7 +95,6 @@
     '{name} is through to the hard one \u2014 one from the win': '{name} עבר לקשה \u2014 משימה אחת מניצחון',
     '{name} nailed the {tier} one': '{name} השלים את ה{tier}',
     'Don\u2019t Get Got': 'אל תיתפס',
-    'Just talk': 'פשוט לדבר',
     'Pick none and you get all of them': 'לא תבחר כלום ותקבל הכול',
     'Tell the room straight away': 'לספר לחדר מיד',
     'Off means every mission is saved for the end': 'כבוי שומר את כל המשימות לסוף',
@@ -138,8 +137,9 @@
     '{bros} \u00B7 1\u2013{max} \u00B7 {cat}': '{bros} \u00B7 1\u2013{max} \u00B7 {cat}',
     'Classic': 'קלאסי',
     'Dates & friends': 'דייטים וחברים',
-    'Awkward': 'פאדיחות',
-    'Hypotheticals': 'תרחישים',
+    // Not 'Awkward': Most Likely To already owns that key further down, and two
+    // entries with the same key in one object means the later one silently wins.
+    'Embarrassing': 'מביך',
     'Answer at this level': 'תענה ברמה הזאת',
     'Hold to see your number': 'תחזיק כדי לראות את המספר',
     'Say it out loud first. Then type it here so nobody forgets.': 'קודם תגיד בקול. אחר כך תקליד פה כדי שאף אחד לא ישכח.',
@@ -182,7 +182,6 @@
     'Everyone sees the same question: who\u2019s most likely to\u2026': 'כולם רואים את אותה שאלה: מי הכי סביר ש\u2026',
     'Vote in secret': 'מצביעים בסתר',
     'Tap the bro who fits. Nobody sees your pick until the clock runs out.': 'לחץ על הברו שהכי מתאים. אף אחד לא רואה את הבחירה שלך עד שהזמן נגמר.',
-    'The reveal': 'החשיפה',
     'Votes pop up together. Most votes wins the title, and a tie counts for everyone tied. Only 2 bros? See if you agree.': 'כל ההצבעות נחשפות ביחד. מי שקיבל הכי הרבה לוקח את התואר, ותיקו נחשב לכל מי שבתיקו. רק 2 ברוז? תראו אם אתם מסכימים.',
     'After the last round, titles go out from all the votes.': 'אחרי הסיבוב האחרון מחלקים תארים לפי כל ההצבעות.',
     'Rounds': 'סיבובים',
