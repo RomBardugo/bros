@@ -5,6 +5,7 @@ const { ALL_WORDS, CHARADES_WORDS } = require('./words');
 const { ALL_QUESTIONS, CATEGORIES, ADULT: ADULT_CAT } = require('./questions');
 const { ALL_MISSIONS, TIERS } = require('./missions');
 const { ALL_PROMPTS, CATEGORIES: SCALE_CATEGORIES } = require('./scale-prompts');
+const { nextBotAction, WAIT: BOT_WAIT, BOT_NAMES } = require('./bots');
 const { CHARACTERS } = require('./characters');
 const CHARACTER_IDS = new Set(CHARACTERS.map((c) => c.id));
 
@@ -33,6 +34,23 @@ const MAX_QUESTION = 90;
 // right is worth more than being quick, so a fast guess never beats a slow answer.
 const IDLE_ROOM_MS = 6 * 60 * 60 * 1000;
 const CODE_CHARS = '0123456789';
+// The demo room. Type this code instead of a real one and you get a room of your
+// own with four mock bros already in it, so every game can be played and watched
+// start to finish on one phone. newCode() never hands it out, so it can never
+// collide with a real room.
+const DEMO_CODE = '0000';
+const DEMO_BOTS = 4;
+// Slow on purpose: the demo exists to be watched. Faster than this and a round is
+// over before the owner has read the screen.
+const BOT_MIN_MS = 1100;
+const BOT_MAX_MS = 2400;
+// After this many ticks with nothing to do, the bots stop scheduling. Otherwise the
+// loop would touch() the room for ever, keep it out of the sweep and broadcast to
+// nobody. Any action from the human wakes them again.
+const BOT_IDLE_STOP = 3;
+// How long a demo has to sit with nobody watching before the next person to type the
+// code gets a fresh one instead of whatever was left half-played.
+const DEMO_STALE_MS = 45 * 1000;
 const GAMES = ['imposter', 'charades', 'hearts', 'whoami', 'likely', 'gotcha', 'scale'];
 
 const GOTCHA_UNDO_MS = 5000;        // the misclick window, before anything is final
@@ -175,7 +193,7 @@ function createStore(opts = {}) {
     for (let tries = 0; tries < 2000; tries++) {
       let code = '';
       for (let i = 0; i < 4; i++) code += CODE_CHARS[randInt(CODE_CHARS.length)];
-      if (!rooms.has(code)) return code;
+      if (code !== DEMO_CODE && !rooms.has(code)) return code;
     }
     throw new GameError('Could not make a room code, try again', 503);
   }
@@ -244,8 +262,8 @@ function createStore(opts = {}) {
     return player;
   }
 
-  function createRoom(name, vibe, lang, character) {
-    const code = newCode();
+  function createRoom(name, vibe, lang, character, fixedCode) {
+    const code = fixedCode || newCode();
     const room = {
       code,
       hostId: null,
@@ -278,6 +296,7 @@ function createStore(opts = {}) {
       timers: {},
       touchedAt: now(),
     };
+    room.demo = code === DEMO_CODE; // mock bros, and nothing counted in the stats
     rooms.set(code, room);
     let player;
     try {
@@ -287,14 +306,109 @@ function createStore(opts = {}) {
       throw err;
     }
     room.hostId = player.id;
-    onEvent('room_created', { lang: room.settings.lang });
+    if (room.demo) {
+      room.botIdle = 0;
+      addBots(room);
+      scheduleBots(room);
+    }
+    if (!room.demo) onEvent('room_created', { lang: room.settings.lang });
     return { room, player };
   }
 
-  function joinRoom(code, name, vibe, character) {
+  // ---------- the demo room ----------
+
+  // Four mock bros, each a perfectly ordinary player: own id, own token, own
+  // character. Everything downstream - view(), the turn order, the sat-out
+  // allowlist - treats them as people, which is what makes the demo worth having.
+  function addBots(room) {
+    const taken = new Set(room.players.map((p) => p.character));
+    // From the end of the list. A second phone joining the demo should still find
+    // the characters at the top free - those are the ones a person reaches for.
+    const free = CHARACTERS.map((c) => c.id).filter((id) => !taken.has(id)).reverse();
+    for (let i = 0; i < DEMO_BOTS && room.players.length < MAX_PLAYERS; i++) {
+      let name = BOT_NAMES[i % BOT_NAMES.length];
+      if (room.players.some((p) => p.name.toLowerCase() === name.toLowerCase())) name += ' ' + (i + 1);
+      const bot = addPlayer(room, name, i % 4, free[i % free.length]);
+      bot.bot = true;
+      bot.connections = 1; // so the room never reads as empty and gets swept mid-demo
+    }
+  }
+
+  function humansIn(room) {
+    return room.players.filter((p) => !p.bot);
+  }
+
+  // Somebody with a phone actually open on the room. Not the same as a human being in
+  // it: a locked phone or a closed tab leaves the player behind with no stream.
+  function watching(room) {
+    return humansIn(room).filter((p) => p.connections > 0);
+  }
+
+  // One bot acts per tick, not all four at once: a room where everything happens in
+  // the same instant is unreadable, and the owner is here to read it.
+  // 'acted' | 'waiting' | 'idle'. Only 'idle' - not one bot with anything left to do
+  // - may stop the loop. A bot that is biding its time still counts as busy.
+  function botStep(room) {
+    const ids = playing(room).map((p) => p.id);
+    let busy = false;
+    for (const bot of shuffle(room.players.filter((p) => p.bot))) {
+      let move = null;
+      try {
+        move = nextBotAction(room, bot, ids, random);
+      } catch (err) {
+        onError(err, { room: room.code, bot: bot.name });
+        continue;
+      }
+      if (!move) continue;
+      if (move === BOT_WAIT) { busy = true; continue; }
+      try {
+        act(bot.token, move);
+        return 'acted';
+      } catch (err) {
+        // The room moved on between deciding and acting, or the move was never
+        // allowed. Either way it is the server's job to say no; try the next bro.
+        if (!(err instanceof GameError)) onError(err, { room: room.code, bot: bot.name });
+        busy = true;
+      }
+    }
+    return busy ? 'waiting' : 'idle';
+  }
+
+  function scheduleBots(room) {
+    if (!room.demo || rooms.get(room.code) !== room) return;
+    if (!watching(room).length) return;        // nobody has it open; wait to be woken
+    if (room.botIdle >= BOT_IDLE_STOP) return; // nothing to do; wait to be woken
+    const wait = BOT_MIN_MS + randInt(BOT_MAX_MS - BOT_MIN_MS);
+    setTimer(room, 'bots', wait, () => {
+      room.botIdle = botStep(room) === 'idle' ? (room.botIdle || 0) + 1 : 0;
+      scheduleBots(room);
+    });
+  }
+
+  // Anything a human does in a demo room gives the bots something to answer.
+  function wakeBots(room) {
+    if (!room.demo) return;
+    room.botIdle = 0;
+    if (!room.timers.bots) scheduleBots(room);
+  }
+
+  function joinRoom(code, name, vibe, character, lang) {
+    // The demo room is made the moment somebody asks for it, in whichever language
+    // they chose on the join screen, and the one who asks is its host. A second
+    // phone typing 0000 joins the same demo rather than starting a new one.
+    if (String(code || '').trim() === DEMO_CODE) {
+      const old = findRoom(DEMO_CODE);
+      // Nobody watching and nothing happening for a while: that demo was walked away
+      // from. Rejoining it would drop the owner into a game whose roles were dealt
+      // without them, as a sixth bro, next to the player they used to be. Start over.
+      if (old && !watching(old).length && now() - old.touchedAt > DEMO_STALE_MS) {
+        deleteRoom(old);
+      }
+      if (!findRoom(DEMO_CODE)) return createRoom(name, vibe, lang, character, DEMO_CODE);
+    }
     const room = getRoom(code);
     const player = addPlayer(room, name, vibe, character);
-    onEvent('joined', { players: room.players.length });
+    if (!room.demo) onEvent('joined', { players: room.players.length });
     touch(room);
     onChange(room.code);
     return { room, player };
@@ -302,8 +416,13 @@ function createStore(opts = {}) {
 
   function roomInfo(code) {
     const room = findRoom(code);
+    // No lang: the demo takes the language the phone is already showing, instead of
+    // locking it to whatever the last demo happened to use.
+    if (!room && String(code || '').trim() === DEMO_CODE) {
+      return { exists: true, code: DEMO_CODE, demo: true, players: 0, full: false, taken: [] };
+    }
     if (!room) return { exists: false };
-    return { exists: true, code: room.code, lang: room.settings.lang, players: room.players.length, full: room.players.length >= MAX_PLAYERS, game: room.game, stage: room.stage,
+    return { exists: true, code: room.code, demo: !!room.demo, lang: room.settings.lang, players: room.players.length, full: room.players.length >= MAX_PLAYERS, game: room.game, stage: room.stage,
       // who has which character, so "Pick your look" can gray them out before joining
       taken: room.players.filter((p) => p.character).map((p) => ({ character: p.character, name: p.name })) };
   }
@@ -355,7 +474,7 @@ function createStore(opts = {}) {
 
   function deleteRoom(room) {
     endPlay(room, room.touchedAt);
-    onEvent('room_closed', {});
+    if (!room.demo) onEvent('room_closed', {});
     stopAllTimers(room);
     for (const p of room.players) tokens.delete(p.token);
     rooms.delete(room.code);
@@ -459,7 +578,10 @@ function createStore(opts = {}) {
     if (idx < 0) return;
     const [player] = room.players.splice(idx, 1);
     tokens.delete(player.token);
-    if (!room.players.length) {
+    // A demo with nobody watching is four bots playing to an empty room. Close it,
+    // so the next person to type the code gets a clean one rather than a half-played
+    // game with a dead host.
+    if (!room.players.length || (room.demo && !humansIn(room).length)) {
       deleteRoom(room);
       return;
     }
@@ -917,6 +1039,9 @@ function createStore(opts = {}) {
   // swept six hours later and that idle time was not play.
   function endPlay(room, endedAt) {
     if (!room.playStart) return;
+    // A demo night is not a night. Nothing from it reaches /stats, or the owner's
+    // own testing would be the busiest evening on the chart.
+    if (room.demo) { room.playStart = null; room.playGame = null; return; }
     const stop = Math.max(room.playStart, Math.min(endedAt === undefined ? now() : endedAt, now()));
     onEvent('game_ended', {
       game: room.playGame,
@@ -1701,12 +1826,14 @@ function createStore(opts = {}) {
     } },
     start: { host: true, fn(room) {
       if (room.stage !== 'lobby') throw new GameError('A game is already running');
-      onEvent('game_started', {
-        game: room.game,
-        players: room.players.length,
-        // The same game twice in one room is the clearest "that was good" we can read.
-        rematch: room.lastGame === room.game,
-      });
+      if (!room.demo) {
+        onEvent('game_started', {
+          game: room.game,
+          players: room.players.length,
+          // The same game twice in one room is the clearest "that was good" we can read.
+          rematch: room.lastGame === room.game,
+        });
+      }
       room.lastGame = room.game;
       room.playGame = room.game;
       room.playPlayers = room.players.length;
@@ -2120,6 +2247,7 @@ function createStore(opts = {}) {
     }
     handler.fn(room, player, action || {});
     if (rooms.get(room.code) === room) {
+      if (!player.bot) wakeBots(room);
       touch(room);
       onChange(room.code);
     }
@@ -2149,6 +2277,7 @@ function createStore(opts = {}) {
   function connect(token) {
     const { room, player } = resolve(token);
     player.connections += 1;
+    if (!player.bot) wakeBots(room); // a demo picks up where it left off
     touch(room);
     onChange(room.code);
     return { code: room.code, playerId: player.id };
@@ -2186,6 +2315,7 @@ function createStore(opts = {}) {
       me: { id: me.id, name: me.name, isHost, character: me.character, satOut: room.satOut.has(me.id) },
       room: {
         code: room.code,
+        demo: !!room.demo,
         hostId: room.hostId,
         game: room.game,
         stage: room.stage,
@@ -2479,4 +2609,4 @@ function createStore(opts = {}) {
   };
 }
 
-module.exports = { createStore, GameError, TEAMS, GAMES, drawNumbers, scoreGuess, TIERS, SCALE_CATEGORIES, GOTCHA_COOLDOWNS, MAX_PLAYERS, WORDS_PER_PLAYER, PEOPLE_PER_PLAYER, TALK_PER_PLAYER_MS, COUNTDOWN_MS };
+module.exports = { createStore, GameError, TEAMS, GAMES, drawNumbers, scoreGuess, TIERS, SCALE_CATEGORIES, GOTCHA_COOLDOWNS, DEMO_CODE, DEMO_BOTS, MAX_PLAYERS, WORDS_PER_PLAYER, PEOPLE_PER_PLAYER, TALK_PER_PLAYER_MS, COUNTDOWN_MS };

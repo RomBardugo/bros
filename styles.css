@@ -1066,3 +1066,23 @@ button.gc:active { transform: scale(.97); }
 .round-tag.lost { background: var(--coral); color: #fff; }
 
 [dir="rtl"] .busted-pick { padding: 5px 5px 5px 13px; }
+
+/* The demo room. Four mock bros and nothing counted, so it has to say so on the
+   screen: a room that plays itself must never be mistaken for a real night. */
+.demo-tag {
+  margin-inline-start: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+.demo-note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  opacity: 0.72;
+  line-height: 1.4;
+}

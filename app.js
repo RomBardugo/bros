@@ -1034,8 +1034,10 @@
         '<div class="grow"><p class="hey">' + T('Hey {name},', { name: '<bdi>' + esc(state.me.name) + '</bdi>' }) + '</p><h1 class="h-title">' + (host ? T('what are we playing?') : T('the host picks the game')) + '</h1></div>' +
       '</div>' +
       '<section class="room-card">' +
-        '<div class="row between"><p class="room-code">' + T('Room') + ' <b dir="ltr">' + esc(r.code) + '</b></p>' +
+        '<div class="row between"><p class="room-code">' + T('Room') + ' <b dir="ltr">' + esc(r.code) + '</b>' +
+            (r.demo ? '<span class="demo-tag">' + T('Demo') + '</span>' : '') + '</p>' +
           '<div class="row" style="gap:8px"><button class="dark-pill" data-act="invite">' + T('Invite') + '</button></div></div>' +
+        (r.demo ? '<p class="demo-note">' + T('The other bros are mock players. Nothing here is counted.') + '</p>' : '') +
         '<div class="room-players">' + roomPlayers() + '</div>' +
         '<div class="room-tools">' +
           (host && r.players.length > 1 ? '<span class="room-tip">' + T('Tap a bro to remove them.') + '</span>' : '<span></span>') +

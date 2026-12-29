@@ -30,6 +30,7 @@ Plain Node.js (18+) with **no dependencies** and no build step. The layout is fl
 | `missions.js` | Don’t Get Got: 75 missions, 25 in each tier (easy, medium, hard), bilingual, with a `minPlayers` and a `category` each. Server-side only. Stable ids (`dgg-easy-01`), so a room never repeats one. |
 | `scale-prompts.js` | Number Scale: 30 prompts in three categories (Classic, Dates & friends, Embarrassing), each with its own 1-end and 100-end labels, bilingual. Stable ids (`ns-classic-01`). Server-side only. |
 | `questions.js` | Most Likely To: 155 questions as `[English, Hebrew]` pairs in five categories (Friends, Family, Awkward, Grown-up, 18+). Server-side only, like `words.js`. Each gets a stable `id` so a room never repeats one. |
+| `bots.js` | The demo room's mock bros. One pure function, `nextBotAction`, returns the single action a bot would take next, or `WAIT`, or nothing. `rooms.js` runs it through the ordinary `act()`. Server-side only. |
 | `analytics.js` | Counts what the room does, rolled up per day in memory. Takes events from `rooms.js` through the `onEvent` hook. Holds no list of events, so memory stays flat however long the server runs. |
 | `stats-page.js` | Builds the `/stats` page: plain server-rendered HTML, no scripts and no fonts, so it opens on a phone on bad wifi. |
 | `characters.js` | The 21 characters (id, name, colors). Shared by the server and the client (UMD). The art is in `characters/*.svg`. |
@@ -184,6 +185,41 @@ Three things are worth knowing before touching it:
   to `#lens`, the mascot's sunglasses), `.foam`, `.earL`/`.earR`. Re-exporting the SVG
   from a drawing tool will throw all of them away.
 
+## The demo room
+
+Type **`0000`** as the room code and you get a room of your own with **four mock bros**
+already in it, so every game can be played and watched start to finish from one phone.
+It is for the owner's own testing; nobody else is told about it, though the code is of
+course guessable, and a stranger who finds it just gets a demo.
+
+- **`newCode()` never hands `0000` out**, so a real room can never collide with it. With
+  the guard removed a real room would not merely share the code, it would *become* a
+  demo: `room.demo` is set from the code in `createRoom`.
+- **Nothing from a demo reaches `/stats`.** `room_created`, `joined`, `game_started`,
+  `game_ended` and `room_closed` are all skipped for it. Without that, the owner's own
+  testing would be the busiest night on the chart, and testing happens far more often
+  than parties.
+- **The bots go through the real `act()`**, with their own tokens, so every rule applies
+  to them — the host check, the sat-out allowlist, `view()` filtering. That is the point:
+  the demo exercises the real game rather than a second copy that can drift from it.
+- **A bot never acts for the human.** If the owner is the charades actor or it is their
+  turn to draw, the room waits for them, exactly as it would with real people.
+- **`WAIT` is not `null`.** A bot that is biding its time (Don't Get Got, Guess Who)
+  returns `WAIT`; only "no bot has anything to do at all" stops the loop. Returning
+  `null` while dawdling put the whole room to sleep mid-game, and it never woke up.
+- **The loop stops when nobody is watching** and when it has had `BOT_IDLE_STOP` (3)
+  ticks with nothing to do. It has to: `setTimer` calls `touch()`, so a loop that always
+  rescheduled would keep the room out of the sweep for ever and broadcast to nobody.
+  A human action or a reconnect wakes it.
+- **An abandoned demo is replaced, not rejoined.** Nobody watching and quiet for
+  `DEMO_STALE_MS` (45s) means the next person to type the code gets a clean room.
+  Rejoining would drop them into a game whose roles were dealt without them, as a sixth
+  bro, standing next to the player they used to be. Coming back inside that window, or
+  reconnecting with the session still in the phone, keeps the game you left.
+- **The last human out closes it**, bots and all.
+- The lobby wears a **Demo** badge and a line saying the others are mock players. A room
+  that plays itself must never be mistaken for a real night.
+
 ## Staying connected
 
 Phones hold one Server-Sent Events stream each, and **that stream is the weak point**:
@@ -264,7 +300,7 @@ PORT=3123 npm start
 ```
 
 `node test-likely.js` (35 checks), `node test-sitout.js` (22), `node test-charades.js`
-(9), `node test-analytics.js` (25) and `node test-games.js` (125) check those rules
+(9), `node test-analytics.js` (25), `node test-bots.js` (57) and `node test-games.js` (125) check those rules
 against `rooms.js` with a faked clock, so a whole night runs in milliseconds. No
 dependencies, no runner. Imposter, 3 of Hearts and Guess Who have no tests of their
 own, though `test-sitout.js` touches five of the seven games.
@@ -274,6 +310,10 @@ rules it asserts the three things that must never leak (another bro's live missi
 secret number before the reveal, another bro's ordering), that a small room is never
 dealt a mission it cannot do, and covers `drawNumbers` and
 `scoreGuess` directly, since both are pure.
+
+`test-bots.js` starts all seven games in a demo room and plays each one with the bots,
+which makes it a rough smoke test of every game at once, and checks that nothing a demo
+does reaches the analytics store.
 
 `test-analytics.js` is the one to run after touching `rooms.js` lifecycle code: it
 covers the counting, that an abandoned room still reports its minutes against the right

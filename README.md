@@ -94,5 +94,8 @@ test/
 - Most Likely To has an **18+ category**. It is opt-in: the host has to pick it by name, and it never turns up in the default mix.
 - **Had enough of a game?** Tap *Sit this one out* and you drop to a waiting screen while the others finish. You stay in the room and you are back in for the next game.
 - Rooms are in memory and close after 6 hours with nobody connected.
+- **Room code `0000` is a demo room.** It comes with four mock bros already in it, so
+  you can play every game through on your own to see how they go. The lobby says so,
+  and nothing that happens in it is counted in the site's numbers.
 - Fonts load from Google Fonts. Self-host them if you want the app to work fully offline.
 - Ideas: renaming teams, more word packs, and persisting rooms in Redis so you can run more than one server.

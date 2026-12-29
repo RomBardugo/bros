@@ -771,6 +771,8 @@
     'what are we playing?': 'מה משחקים?',
     'the host picks the game': 'המארח בוחר משחק',
     'Room': 'חדר',
+    'Demo': 'הדגמה',
+    'The other bros are mock players. Nothing here is counted.': 'שאר הברוז הם שחקני דמה. שום דבר כאן לא נספר.',
     'Games': 'משחקים',
     'Change my character': 'החלפת דמות',
     'One of you is faking': 'אחד מכם מזייף',
