@@ -2,11 +2,11 @@
 
 Notes for Claude (and anyone else) working on **Bros**, a site for live party games. Everyone plays from their own phone in one shared room. See `README.md` for what each game does from the player's side.
 
-## Status (2026-12-27)
+## Status (2026-12-29)
 
 - **Live:** https://bros-tyel.onrender.com (Render free plan, one instance). https://brozgamez.onrender.com is a second service, kept for the owner to switch to later; it has its own rooms and is not kept up to date. Deploy to the live one.
 - **Deploys are manual.** Pushing to `main` does NOT deploy by itself, because the Render service was created from the public repo URL and has no GitHub webhook. After a push, the owner opens Render and runs **Manual Deploy → Deploy latest commit**. So treat a push to `main` as "going live" and only push there when the owner approves.
-- **On `main`:** the coral/cream design with 21 player characters, all seven games, the yellow "?" how-to-play popup, English and Hebrew, the latest Imposter changes (see below), **Most Likely To**, the two **companion games** (Don’t Get Got and Number Scale), and the per-player **sit this one out**. The owner still has to run Manual Deploy in Render for it to be live.
+- **On `main`:** the coral/cream design with 21 player characters, all seven games, the yellow "?" how-to-play popup, English and Hebrew, the latest Imposter changes (see below), **Most Likely To**, the two **companion games** (Don’t Get Got and Number Scale) with the owner's own mission and prompt banks, the per-player **sit this one out**, and the **animated home screen**. The owner still has to run Manual Deploy in Render for it to be live.
 - **Removed, twice over. Don't bring either back.**
   - **The Race** was built and taken out on 2026-12-24: the owner didn't find it fun. The mockups in `mockups/` still show it.
   - **Trivia** was built and taken out on 2026-12-27, same reason, after a second pass that rebuilt its whole question bank around funnier categories. It is gone from `rooms.js`, `app.js`, `styles.css`, `i18n.js` and the docs, and `trivia-questions.js`, `test-trivia.js` and the trivia mockups are deleted. Its **18+ category lives on in Most Likely To**, which the owner kept.
@@ -33,7 +33,7 @@ Plain Node.js (18+) with **no dependencies** and no build step. The layout is fl
 | `analytics.js` | Counts what the room does, rolled up per day in memory. Takes events from `rooms.js` through the `onEvent` hook. Holds no list of events, so memory stays flat however long the server runs. |
 | `stats-page.js` | Builds the `/stats` page: plain server-rendered HTML, no scripts and no fonts, so it opens on a phone on bad wifi. |
 | `characters.js` | The 21 characters (id, name, colors). Shared by the server and the client (UMD). The art is in `characters/*.svg`. |
-| `art/` | Game card art. |
+| `art/` | Game card art. `welcome-crew.svg` is also the home-screen animation — see below. |
 | `styles.css` | All styles. The new-design blocks are at the end of the file. |
 | `sound.js` | Charades sounds, with a mute button. |
 | `render.yaml` | Render blueprint. |
@@ -159,6 +159,30 @@ Rooms live in memory, so run **one instance**. A restart closes every open room.
   - **There is no way back into a round in progress**, by design: roles, hands and turn
     order were dealt without them. Don't add a rejoin button without solving that per
     game first.
+
+## The home screen moves
+
+The crowd on the welcome screen is animated, and the animation is a `<style>` block
+**inside `art/welcome-crew.svg`**. CSS animations run in an SVG loaded through an
+ordinary `<img>`, so this costs nothing but the bytes and `app.js` does not take part.
+Three things are worth knowing before touching it:
+
+- **The characters bob on deliberately mismatched clocks** (3.9s to 5.1s, with negative
+  delays). Equal durations read as a marching band rather than a room of people. The
+  props animate on their owner's clock: the fist with the mascot, the mug and the hand
+  with the beer guy, or they drift out of the hand they are drawn in.
+- **Chromium does not pass `prefers-reduced-motion` into an SVG loaded as an `<img>`.**
+  The media query inside the file is correct — it works when the SVG is opened as its
+  own document — and does nothing on the home screen. So `app.js` checks the preference
+  itself (`stillArt()`) and asks for **`art/welcome-crew-still.svg`**, a name with no
+  file behind it: `server.js` answers it with `welcome-crew.svg` minus the `<style>`
+  block (`stripStyle`). That is one file on disk on purpose. A second copy would hold
+  15KB of duplicated path data and drift from the original the first time the art was
+  touched. If you rename either constant, rename it in both files.
+- **The animation hooks are classes added to the existing art**, not new drawing:
+  `.bob` on each of the nine top-level groups, `.smoke`/`.s1`/`.s2`, `.glint` (clipped
+  to `#lens`, the mascot's sunglasses), `.foam`, `.earL`/`.earR`. Re-exporting the SVG
+  from a drawing tool will throw all of them away.
 
 ## Staying connected
 
