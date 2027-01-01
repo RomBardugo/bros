@@ -22,18 +22,28 @@
 // of nothing, so a bot that returned null while it was only dawdling would send the
 // whole room to sleep and never wake up.
 
-const BOT_NAMES = ['Dani', 'Omer', 'Yuval', 'Shir'];
+// Enough for a full room: eleven mock bros plus the one real phone is MAX_PLAYERS.
+const BOT_NAMES = ['Dani', 'Omer', 'Yuval', 'Shir', 'Noam', 'Tal', 'Gal', 'Roni', 'Adi', 'Lior', 'Maya'];
 
 // Nothing clever: a bot's charades word or scale answer only has to look like
 // something a person typed, so the owner can see the screen as it will really be.
 const BOT_WORDS = [
   'Pizza', 'Astronaut', 'Karaoke', 'Traffic jam', 'Wedding', 'Penguin',
   'Sunburn', 'Group chat', 'Haircut', 'Airport', 'Laundry', 'Fireworks',
+  'Sunglasses', 'Helicopter', 'Toothache', 'Snowman', 'Lifeguard', 'Vacuum',
+  'Blind date', 'Earthquake', 'Ice cream', 'Detective', 'Campfire', 'Taxi',
+  'Shoelace', 'Volcano', 'Babysitter', 'Parachute', 'Sneeze', 'Lighthouse',
+  'Roller coaster', 'Waiter', 'Thunderstorm', 'Mermaid', 'Dishwasher', 'Juggler',
 ];
 const BOT_PEOPLE = [
   'My old maths teacher', 'The neighbour upstairs', 'My cousin from Haifa',
   'The guy from the gym', 'My first boss', 'The barista downstairs',
-  'My driving instructor', 'The loud one from work',
+  'My driving instructor', 'The loud one from work', 'My landlord',
+  'The bus driver on the 18', 'My dentist', 'The one who never texts back',
+  'My army bunkmate', 'The woman at the kiosk', 'My sister\u2019s ex',
+  'The guy who fixed my boiler', 'My flatmate from uni', 'The dog walker',
+  'My aunt with the opinions', 'The referee from Saturday', 'My old manager',
+  'The girl from the bakery', 'My cousin who moved abroad', 'The night guard',
 ];
 const BOT_CLUES = [
   'somewhere in the middle', 'pretty tame, honestly', 'a bit much',

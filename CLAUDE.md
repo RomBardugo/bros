@@ -44,7 +44,21 @@ Rooms live in memory, so run **one instance**. A restart closes every open room.
 ## Rules that must hold
 
 - **Every character always shows the player's name** next to it. On your own phone, your name sits in the coral pill.
-- **One character per player per room.** The server enforces this in `addPlayer` / `pickCharacter` and returns a 409 with "X has it. Pick another one!". A character frees up when its player leaves.
+- **No cap on how many bros a room holds.** There was one at 12; the owner took it off
+  on 2027-01-01, mid-party, with 21 people in a live room. `roomInfo` still sends
+  `full`, always `false`, so an older page still understands the answer. Three things
+  had to give way with the cap, and all three are in `rooms.js`: characters repeat once
+  the 21 run out (below), the 3 of Hearts deck takes as many packs as the room needs
+  (`newDeck`), and Number Scale widens its range rather than hand two bros the same
+  number (`scaleRange` — a room of 12 on the 1-10 scale is the ordinary way to hit it).
+  `test-crowd.js` covers all of it.
+- **One character per player per room, while there are characters to go round.** The
+  server enforces this in `addPlayer` / `pickCharacter` and returns a 409 with "X has
+  it. Pick another one!". A character frees up when its player leaves. **Past 21
+  players the rule relaxes** and two bros may wear the same face: turning someone away
+  at the door is a worse answer, and every character carries its player's name anyway,
+  which is what the rule was protecting. The client's pick grid opens back up at the
+  same point — greying out all 21 would leave the next bro nothing to tap.
 - **Language:** the host picks English or Hebrew on the join screen before creating the room. After that it is **locked**: the server refuses `setLang`, and the room shows no flags. Hebrew uses a right-to-left layout.
 - **New UI text** must go through `T('...')` in `app.js` **and** get a Hebrew line in `i18n.js`. Hebrew uses masculine forms. Wording to keep: bros = ברוז (one bro = ברו), never אחים; the code placeholder is ברו קוד; 3 of Hearts = 3 לב אדום; Imposter = המתחזה.
 - **New games** need `RULES` steps (3 or 4 short steps) for the "?" popup.
@@ -73,6 +87,8 @@ Rooms live in memory, so run **one instance**. A restart closes every open room.
     recycled. So the game ends when the host ends it, not when the hat empties.
 - **3 of Hearts:**
   - Decks are one card per player or the full 52, with a messy or an ordered layout.
+    The host's number of packs is a **floor, not a ceiling**: a room bigger than a pack
+    gets as many as it needs, or the bros at the end of the order never draw.
   - On the messy pile, only the current player can drag cards, and the drags show on every phone.
   - The winning card is highlighted.
 - **Guess Who** (id `whoami`): works with 2 players or more. Nobody is ever given a person they added themselves.
@@ -216,6 +232,10 @@ course guessable, and a stranger who finds it just gets a demo.
   Rejoining would drop them into a game whose roles were dealt without them, as a sixth
   bro, standing next to the player they used to be. Coming back inside that window, or
   reconnecting with the session still in the phone, keeps the game you left.
+- **The host says how many mock bros** there are, in the lobby, from none up to 20 (one
+  per spare character, so no two turn up wearing the same face). A big demo moves more
+  bots per tick than a small one: one at a time reads best with four, and is
+  unwatchable with twenty.
 - **The last human out closes it**, bots and all.
 - The lobby wears a **Demo** badge and a line saying the others are mock players. A room
   that plays itself must never be mistaken for a real night.
@@ -300,7 +320,8 @@ PORT=3123 npm start
 ```
 
 `node test-likely.js` (35 checks), `node test-sitout.js` (22), `node test-charades.js`
-(9), `node test-analytics.js` (25), `node test-bots.js` (57) and `node test-games.js` (125) check those rules
+(9), `node test-analytics.js` (25), `node test-bots.js` (73), `node test-crowd.js` (32)
+and `node test-games.js` (125) check those rules
 against `rooms.js` with a faked clock, so a whole night runs in milliseconds. No
 dependencies, no runner. Imposter, 3 of Hearts and Guess Who have no tests of their
 own, though `test-sitout.js` touches five of the seven games.
@@ -314,6 +335,10 @@ dealt a mission it cannot do, and covers `drawNumbers` and
 `test-bots.js` starts all seven games in a demo room and plays each one with the bots,
 which makes it a rough smoke test of every game at once, and checks that nothing a demo
 does reaches the analytics store.
+
+`test-crowd.js` is the one to run after touching anything that counts players. It fills
+a room with 13, 21, 30 and 60 bros and starts every game in it, which is how the things
+that quietly assumed 12 were found.
 
 `test-analytics.js` is the one to run after touching `rooms.js` lifecycle code: it
 covers the counting, that an abandoned room still reports its minutes against the right

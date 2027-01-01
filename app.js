@@ -205,7 +205,10 @@
     state = next;
     if (next.room.settings.lang) setLang(next.room.settings.lang);
     const grabbed = ui.pickSel && ui.pickSel !== next.me.character && next.room.players.find((p) => p.character === ui.pickSel && p.id !== next.me.id);
-    if (grabbed && (ui.picking || !next.me.character)) {
+    // Only if there is another one to move to. In a room that has used up all 21,
+    // "someone took that" would send the player round a grid with no free tile on it.
+    const anySpare = CHARS.some((c) => !next.room.players.some((p) => p.character === c.id));
+    if (grabbed && anySpare && (ui.picking || !next.me.character)) {
       ui.pickSel = null;
       ui.pickLost = true; // don't let "That's me" silently pick a different one
       toast(T('{name} just took that one', { name: grabbed.name }));
@@ -690,8 +693,14 @@
   function pickScreen() {
     const joined = !!(session && state);
     const mine = joined ? state.me.character : null;
-    let sel = ui.pickSel && CHAR_BY_ID[ui.pickSel] && !takenBy(ui.pickSel) ? ui.pickSel : null;
-    if (!sel) sel = mine || (CHARS.find((c) => !takenBy(c.id)) || {}).id || null;
+    // With no cap on the room, a big enough crowd takes all 21. Greying every tile out
+    // would leave the next bro with nothing to tap, so once they are gone the grid
+    // opens up again and two bros may wear the same face. Names are always on show,
+    // which is what the one-character rule was protecting in the first place.
+    const spare = CHARS.some((c) => !takenBy(c.id));
+    const gone = (id) => spare && takenBy(id);
+    let sel = ui.pickSel && CHAR_BY_ID[ui.pickSel] && !gone(ui.pickSel) ? ui.pickSel : null;
+    if (!sel) sel = mine || (CHARS.find((c) => !gone(c.id)) || CHARS[0] || {}).id || null;
     ui.pickSel = sel;
     const c = CHAR_BY_ID[sel];
     const firstTime = joined && !mine;
@@ -704,7 +713,7 @@
         : '<button class="square-btn" data-act="leave" aria-label="' + T('Leave room') + '">' + icon('back', 22, 3) + '</button>')
       : '<button class="square-btn" data-act="pickClose" aria-label="' + T('Back') + '">' + icon('back', 22, 3) + '</button>';
     const tiles = CHARS.map((ch) => {
-      const holder = takenBy(ch.id);
+      const holder = gone(ch.id);
       if (holder) {
         return '<div class="ptile taken" data-key="t' + ch.id + '"><div class="pbox">' + charImg(ch.id, CROP_TILE) + '</div><span class="plabel"><b>' + T('{name} has it', { name: '<bdi>' + esc(holder.name) + '</bdi>' }) + '</b></span></div>';
       }
@@ -1037,7 +1046,14 @@
         '<div class="row between"><p class="room-code">' + T('Room') + ' <b dir="ltr">' + esc(r.code) + '</b>' +
             (r.demo ? '<span class="demo-tag">' + T('Demo') + '</span>' : '') + '</p>' +
           '<div class="row" style="gap:8px"><button class="dark-pill" data-act="invite">' + T('Invite') + '</button></div></div>' +
-        (r.demo ? '<p class="demo-note">' + T('The other bros are mock players. Nothing here is counted.') + '</p>' : '') +
+        (r.demo ? '<p class="demo-note">' + T('The other bros are mock players. Nothing here is counted.') + '</p>' +
+          (host ? '<div class="demo-bots">' +
+            '<span>' + T('Mock bros') + '</span>' +
+            '<button class="step-btn" data-act="fewerBots"' + dis(r.bots <= 0 || r.stage !== 'lobby') + ' aria-label="' + T('One fewer') + '">−</button>' +
+            '<b>' + r.bots + '</b>' +
+            '<button class="step-btn" data-act="moreBots"' + dis(r.bots >= r.botsMax || r.stage !== 'lobby') + ' aria-label="' + T('One more') + '">+</button>' +
+            '<span class="muted">' + T('up to {n}', { n: r.botsMax }) + '</span>' +
+          '</div>' : '') : '') +
         '<div class="room-players">' + roomPlayers() + '</div>' +
         '<div class="room-tools">' +
           (host && r.players.length > 1 ? '<span class="room-tip">' + T('Tap a bro to remove them.') + '</span>' : '<span></span>') +
@@ -2610,7 +2626,6 @@
       try {
         const info = await api('GET', '/api/rooms/' + ui.code);
         if (!info.exists) toast('No room with that code. Check with the host!');
-        else if (info.full) toast('That room is full (12 bros max)');
         else {
           if (info.lang) setLang(info.lang);
           openPrePick('join', info.taken || []);
@@ -2631,6 +2646,8 @@
       ui.roomTaken = [];
       render();
     },
+    moreBots() { send('setBots', { count: (state.room.bots || 0) + 1 }); },
+    fewerBots() { send('setBots', { count: (state.room.bots || 0) - 1 }); },
     pickSel(el) {
       ui.pickSel = el.dataset.id;
       ui.pickLost = false;

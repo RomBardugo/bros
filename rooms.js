@@ -9,7 +9,12 @@ const { nextBotAction, WAIT: BOT_WAIT, BOT_NAMES } = require('./bots');
 const { CHARACTERS } = require('./characters');
 const CHARACTER_IDS = new Set(CHARACTERS.map((c) => c.id));
 
-const MAX_PLAYERS = 12;
+// No cap on how many bros a room holds. There used to be one at 12; the owner took it
+// off, so anyone who turns up gets in. Three things had to give way with it, and all
+// three are below: characters repeat once the 21 run out, the 3 of Hearts deck takes
+// more than one pack, and Number Scale widens its range rather than hand two bros the
+// same number. What is left is the room getting long to scroll, which is a screen
+// problem, not a rule.
 const MAX_NAME = 14;
 const MAX_WORD = 30;
 const MAX_PERSON = 24;
@@ -39,7 +44,10 @@ const CODE_CHARS = '0123456789';
 // start to finish on one phone. newCode() never hands it out, so it can never
 // collide with a real room.
 const DEMO_CODE = '0000';
-const DEMO_BOTS = 4;
+const DEMO_BOTS = 4;        // what a fresh demo starts with
+// As many mock bros as there are characters to go round, so no two of them turn up
+// wearing the same face. The owner can have fewer; there is no reason to want more.
+const DEMO_BOTS_MAX = 20;
 // Slow on purpose: the demo exists to be watched. Faster than this and a round is
 // over before the owner has read the screen.
 const BOT_MIN_MS = 1100;
@@ -228,8 +236,15 @@ function createStore(opts = {}) {
     for (const p of room.players) if (p.team == null) autoAssign(room, p);
   }
 
+  // True while somebody in the room could still pick a character nobody else has.
+  // Once the 21 are gone the rule has to relax: turning a bro away at the door is a
+  // worse answer than two of them wearing the same face, and every character carries
+  // its player's name anyway.
+  function charactersLeft(room) {
+    return room.players.length < CHARACTER_IDS.size;
+  }
+
   function addPlayer(room, rawName, vibe, character) {
-    if (room.players.length >= MAX_PLAYERS) throw new GameError('This room is full (12 bros max)', 409);
     const name = cleanText(rawName, MAX_NAME);
     if (!name) throw new GameError('Write your name first');
     if (room.players.some((p) => p.name.toLowerCase() === name.toLowerCase())) {
@@ -240,7 +255,7 @@ function createStore(opts = {}) {
       picked = String(character);
       if (!CHARACTER_IDS.has(picked)) throw new GameError('Pick a character from the list');
       const holder = room.players.find((p) => p.character === picked);
-      if (holder) throw new GameError(`${holder.name} has it. Pick another one!`, 409);
+      if (holder && charactersLeft(room)) throw new GameError(`${holder.name} has it. Pick another one!`, 409);
     }
     const used = new Set(room.players.map((p) => p.color));
     const color = AVATAR_COLORS.find((c) => !used.has(c)) || AVATAR_COLORS[room.players.length % AVATAR_COLORS.length];
@@ -308,7 +323,7 @@ function createStore(opts = {}) {
     room.hostId = player.id;
     if (room.demo) {
       room.botIdle = 0;
-      addBots(room);
+      addBots(room, DEMO_BOTS);
       scheduleBots(room);
     }
     if (!room.demo) onEvent('room_created', { lang: room.settings.lang });
@@ -320,18 +335,32 @@ function createStore(opts = {}) {
   // Four mock bros, each a perfectly ordinary player: own id, own token, own
   // character. Everything downstream - view(), the turn order, the sat-out
   // allowlist - treats them as people, which is what makes the demo worth having.
-  function addBots(room) {
+  function addBots(room, howMany) {
     const taken = new Set(room.players.map((p) => p.character));
     // From the end of the list. A second phone joining the demo should still find
     // the characters at the top free - those are the ones a person reaches for.
     const free = CHARACTERS.map((c) => c.id).filter((id) => !taken.has(id)).reverse();
-    for (let i = 0; i < DEMO_BOTS && room.players.length < MAX_PLAYERS; i++) {
+    let made = 0;
+    for (let i = 0; made < howMany && i < free.length; i++) {
       let name = BOT_NAMES[i % BOT_NAMES.length];
-      if (room.players.some((p) => p.name.toLowerCase() === name.toLowerCase())) name += ' ' + (i + 1);
-      const bot = addPlayer(room, name, i % 4, free[i % free.length]);
+      let n = 1;
+      while (room.players.some((p) => p.name.toLowerCase() === name.toLowerCase())) name = BOT_NAMES[i % BOT_NAMES.length] + ' ' + ++n;
+      const bot = addPlayer(room, name, i % 4, free[i]);
       bot.bot = true;
       bot.connections = 1; // so the room never reads as empty and gets swept mid-demo
+      made++;
     }
+    return made;
+  }
+
+  function botsIn(room) {
+    return room.players.filter((p) => p.bot);
+  }
+
+  // How many mock bros the demo may hold: whatever is left of the room once the real
+  // phones in it are counted. The cap is the room's own, not a second one.
+  function botRoom(room) {
+    return Math.max(0, Math.min(DEMO_BOTS_MAX, CHARACTER_IDS.size - humansIn(room).length));
   }
 
   function humansIn(room) {
@@ -348,10 +377,18 @@ function createStore(opts = {}) {
   // the same instant is unreadable, and the owner is here to read it.
   // 'acted' | 'waiting' | 'idle'. Only 'idle' - not one bot with anything left to do
   // - may stop the loop. A bot that is biding its time still counts as busy.
+  //
+  // One bot a tick reads best in a small room: you see who did what. In a room of
+  // twenty it is unwatchable - twenty bros would take half a minute to each write one
+  // clue, with the owner staring at a waiting screen - so a bigger room moves more of
+  // them at once, while keeping the tick itself slow enough to follow.
   function botStep(room) {
     const ids = playing(room).map((p) => p.id);
+    const all = botsIn(room);
+    const budget = Math.max(1, Math.ceil(all.length / 4));
+    let moved = 0;
     let busy = false;
-    for (const bot of shuffle(room.players.filter((p) => p.bot))) {
+    for (const bot of shuffle(all)) {
       let move = null;
       try {
         move = nextBotAction(room, bot, ids, random);
@@ -363,7 +400,8 @@ function createStore(opts = {}) {
       if (move === BOT_WAIT) { busy = true; continue; }
       try {
         act(bot.token, move);
-        return 'acted';
+        if (++moved >= budget) return 'acted';
+        busy = true;
       } catch (err) {
         // The room moved on between deciding and acting, or the move was never
         // allowed. Either way it is the server's job to say no; try the next bro.
@@ -371,6 +409,7 @@ function createStore(opts = {}) {
         busy = true;
       }
     }
+    if (moved) return 'acted';
     return busy ? 'waiting' : 'idle';
   }
 
@@ -422,7 +461,7 @@ function createStore(opts = {}) {
       return { exists: true, code: DEMO_CODE, demo: true, players: 0, full: false, taken: [] };
     }
     if (!room) return { exists: false };
-    return { exists: true, code: room.code, demo: !!room.demo, lang: room.settings.lang, players: room.players.length, full: room.players.length >= MAX_PLAYERS, game: room.game, stage: room.stage,
+    return { exists: true, code: room.code, demo: !!room.demo, lang: room.settings.lang, players: room.players.length, full: false, // kept so an older page still understands the answer; no room is ever full now game: room.game, stage: room.stage,
       // who has which character, so "Pick your look" can gray them out before joining
       taken: room.players.filter((p) => p.character).map((p) => ({ character: p.character, name: p.name })) };
   }
@@ -924,11 +963,20 @@ function createStore(opts = {}) {
     const others = [];
     for (const suit of SUITS) for (const rank of RANKS) if (!(rank === '3' && suit === 'H')) others.push({ rank, suit });
     if (room.settings.deck === 'full') {
+      // The host picks how many packs, but a pack is 52 cards and a room can be
+      // bigger than that now. Their number is a floor, not a ceiling: enough packs
+      // go in that everybody gets a turn to draw.
+      const packs = Math.max(room.settings.decks, Math.ceil(Math.max(0, size - 1) / others.length));
       let cards = [];
-      for (let d = 0; d < room.settings.decks; d++) cards = cards.concat(others.map((c) => ({ ...c })));
+      for (let d = 0; d < packs; d++) cards = cards.concat(others.map((c) => ({ ...c })));
       return shuffle(cards.concat([{ rank: '3', suit: 'H' }]));
     }
-    return shuffle(shuffle(others).slice(0, Math.max(0, size - 1)).concat([{ rank: '3', suit: 'H' }]));
+    // One card each. A room bigger than a pack needs more than one pack: without this
+    // the deck stopped at 52 and the bros at the end of the order never got to draw.
+    const want = Math.max(0, size - 1);
+    let pool = [];
+    while (pool.length < want) pool = pool.concat(shuffle(others).map((c) => ({ ...c })));
+    return shuffle(pool.slice(0, want).concat([{ rank: '3', suit: 'H' }]));
   }
 
   function startHearts(room) {
@@ -1598,7 +1646,7 @@ function createStore(opts = {}) {
     room.scale = {
       step: 'clues',
       round: 0,
-      rangeMax: st.scaleMax === 10 ? 10 : 100,
+      rangeMax: scaleRange(st.scaleMax === 10 ? 10 : 100, playing(room).length),
       cats: Array.isArray(st.scaleCats) ? st.scaleCats.slice() : [],
       scoring: st.scaleScoring !== false,
       prompt: null, custom: false,
@@ -1609,6 +1657,15 @@ function createStore(opts = {}) {
     };
     for (const p of playing(room)) room.scale.total[p.id] = 0;
     newScaleRound(room);
+  }
+
+  // The chosen range, widened if the room is too big for it. Two bros on the same
+  // number cannot be ordered by anybody, however good their answers were, so a range
+  // that cannot give everyone a number of their own is not the range we play on. A
+  // room of twelve on the 1-10 scale is the ordinary way to hit this.
+  function scaleRange(chosen, players) {
+    if (players <= chosen) return chosen;
+    return players <= 100 ? 100 : players;
   }
 
   function newScaleRound(room) {
@@ -1793,7 +1850,7 @@ function createStore(opts = {}) {
       if (!CHARACTER_IDS.has(id)) throw new GameError('Pick a character from the list');
       if (me.character === id) return;
       const holder = room.players.find((p) => p.id !== me.id && p.character === id);
-      if (holder) throw new GameError(`${holder.name} has it. Pick another one!`, 409);
+      if (holder && charactersLeft(room)) throw new GameError(`${holder.name} has it. Pick another one!`, 409);
       me.character = id;
     } },
     setName: { fn(room, me, a) {
@@ -1848,6 +1905,27 @@ function createStore(opts = {}) {
     } },
     toLobby: { host: true, fn(room) {
       backToLobby(room);
+    } },
+
+    // How many mock bros are in the demo. Lobby only: adding a bro to a round whose
+    // roles, hands and turn order were already dealt is the same problem as letting
+    // someone rejoin one, and that is deliberately not solved.
+    setBots: { host: true, fn(room, me, a) {
+      if (!room.demo) throw new GameError('Only the demo room has mock bros');
+      if (room.stage !== 'lobby') throw new GameError('Change the bros before the game starts');
+      const want = clampInt(a.count, 0, botRoom(room), botsIn(room).length);
+      let have = botsIn(room).length;
+      if (want > have) {
+        addBots(room, want - have);
+      } else {
+        // Newest first, so the ones you have been watching stay.
+        for (const bot of botsIn(room).reverse()) {
+          if (have <= want) break;
+          removePlayer(room, bot.id);
+          have--;
+        }
+      }
+      wakeBots(room);
     } },
 
     // imposter
@@ -2316,6 +2394,8 @@ function createStore(opts = {}) {
       room: {
         code: room.code,
         demo: !!room.demo,
+        bots: room.demo ? botsIn(room).length : 0,
+        botsMax: room.demo ? botRoom(room) : 0,
         hostId: room.hostId,
         game: room.game,
         stage: room.stage,
@@ -2609,4 +2689,4 @@ function createStore(opts = {}) {
   };
 }
 
-module.exports = { createStore, GameError, TEAMS, GAMES, drawNumbers, scoreGuess, TIERS, SCALE_CATEGORIES, GOTCHA_COOLDOWNS, DEMO_CODE, DEMO_BOTS, MAX_PLAYERS, WORDS_PER_PLAYER, PEOPLE_PER_PLAYER, TALK_PER_PLAYER_MS, COUNTDOWN_MS };
+module.exports = { createStore, GameError, TEAMS, GAMES, drawNumbers, scoreGuess, TIERS, SCALE_CATEGORIES, GOTCHA_COOLDOWNS, DEMO_CODE, DEMO_BOTS, DEMO_BOTS_MAX, WORDS_PER_PLAYER, PEOPLE_PER_PLAYER, TALK_PER_PLAYER_MS, COUNTDOWN_MS };

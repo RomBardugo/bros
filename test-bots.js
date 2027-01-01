@@ -204,6 +204,59 @@ function demo(game, prep) {
   ok('and the bots are not left playing to an empty room', true);
 }
 
+// ---- how many mock bros ----
+{
+  const { store, run, enter } = build();
+  const { room, player } = enter('Rom', 'beer-guy');
+  const me = player.token;
+  const bots = () => room.players.filter((p) => p.bot).length;
+  ok('a fresh demo starts with four', bots() === DEMO_BOTS);
+
+  store.act(me, { type: 'setBots', count: 11 });
+  ok('the host can call in more', bots() === 11, bots() + ' mock bros');
+  ok('which is a room of twelve, the old cap', room.players.length === 12);
+
+  store.act(me, { type: 'setBots', count: 20 });
+  ok('and more again, past it', bots() === 20, room.players.length + ' in the room');
+  ok('every one of them has a character of their own',
+    new Set(room.players.map((p) => p.character)).size === room.players.length);
+  ok('and a name of their own',
+    new Set(room.players.map((p) => p.name.toLowerCase())).size === room.players.length);
+
+  store.act(me, { type: 'setBots', count: 99 });
+  ok('asking for more than there are characters stops at the costumes', bots() === 20, bots() + '');
+
+  store.act(me, { type: 'setBots', count: 2 });
+  ok('and the host can send them home again', bots() === 2);
+  store.act(me, { type: 'setBots', count: -5 });
+  ok('all the way to none', bots() === 0);
+
+  store.act(me, { type: 'setBots', count: 5 });
+  store.act(me, { type: 'setGame', game: 'likely' });
+  store.act(me, { type: 'start' });
+  let msg = null;
+  try { store.act(me, { type: 'setBots', count: 9 }); } catch (e) { msg = e.message; }
+  ok('but not in the middle of a game', /before the game starts/.test(msg || ''), msg);
+  run(20000);
+  ok('the round still plays out', room.likely.step !== 'vote' || Object.keys(room.likely.votes).length >= 5);
+}
+{
+  // A big demo has to be a working demo, not just a crowded lobby.
+  const { store, run, enter } = build();
+  const { room, player } = enter('Rom', 'beer-guy');
+  store.act(player.token, { type: 'setBots', count: 19 });
+  ok('a demo room of twenty', room.players.length === 20);
+  store.act(player.token, { type: 'setGame', game: 'scale' });
+  store.act(player.token, { type: 'start' });
+  ok('Number Scale starts', room.stage === 'scale');
+  ok('and widens its range for the crowd', room.scale.rangeMax >= 20, '1-' + room.scale.rangeMax);
+  const nums = Object.values(room.scale.numbers);
+  ok('with a different number for each', new Set(nums).size === nums.length);
+  run(40000);
+  ok('all nineteen bots answer', Object.keys(room.scale.clues).length >= 19,
+    Object.keys(room.scale.clues).length + ' clues');
+}
+
 // ---- walking away and coming back ----
 {
   const { store, run, enter, at } = build();

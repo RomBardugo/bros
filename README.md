@@ -90,7 +90,7 @@ test/
 
 ## Limits and next steps
 
-- 12 players per room; as many Charades words as you like (five each is the nudge) and 5 Guess Who people per player; 1–3 imposters; 2–4 teams.
+- **No limit on how many play.** Past 21 bros two may share a character, since there are only 21 to go round; names always show, so you can still tell who is who. As many Charades words as you like (five each is the nudge) and 5 Guess Who people per player; 1–3 imposters; 2–4 teams.
 - Most Likely To has an **18+ category**. It is opt-in: the host has to pick it by name, and it never turns up in the default mix.
 - **Had enough of a game?** Tap *Sit this one out* and you drop to a waiting screen while the others finish. You stay in the room and you are back in for the next game.
 - Rooms are in memory and close after 6 hours with nobody connected.
