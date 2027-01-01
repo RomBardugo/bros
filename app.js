@@ -2297,12 +2297,14 @@
       // The list runs down the screen, so the two ends of the scale are labelled at the
       // top and the bottom of it. Side by side they read as a left-to-right scale,
       // which is the wrong axis and worse again in right-to-left.
+      (locked ? '' : '<p class="order-hint">' + T('Drag a bro by the handle, or use the arrows.') + '</p>') +
       '<div class="order-end top">' + T('Lowest') + ' \u00B7 1 \u2193</div>' +
       '<div class="order-list' + (locked ? ' locked' : '') + '">' + order.map((id, i) => {
         const p = player(id);
         if (!p) return '';
         const said = clueOf(id);
-        return '<div class="order-row' + (id === state.me.id ? ' me' : '') + '">' +
+        return '<div class="order-row' + (id === state.me.id ? ' me' : '') + '" data-id="' + id + '">' +
+          (locked ? '' : '<span class="order-grip" data-grip aria-hidden="true"><i></i><i></i><i></i></span>') +
           '<span class="order-pos">' + (i + 1) + '</span>' + avatar(p, 'xs') +
           '<div class="order-who">' +
             '<span class="order-name">' + esc(p.name) + (id === state.me.id ? ' <i class="you-tag">' + (ui.peeking ? T('you') + ' \u00B7 ' + sc.myNumber : T('you')) + '</i>' : '') + '</span>' +
@@ -2458,7 +2460,15 @@
     return lobbyScreen();
   }
 
+  // The Number Scale row currently in the air, if any. Declared up here because
+  // render() below reads it, and render() can run before the listeners are set up.
+  let ordDrag = null;
+
   function render() {
+    // A row being dragged is positioned by hand, outside the DOM the patcher builds.
+    // Another bro locking in would otherwise redraw the list from under the finger.
+    // The state is still applied; endOrderDrag renders as soon as the row lands.
+    if (ordDrag) return;
     const html = screenHtml() + (session && state ? helpPopup() : '') + (ui.toast ? '<div class="toast" role="status" data-key="t' + ui.toast.id + '">' + esc(TM(ui.toast.text)) + '</div>' : '');
     const next = document.createElement('div');
     next.innerHTML = html;
@@ -3134,6 +3144,104 @@
   }
   root.addEventListener('pointerup', endDrag);
   root.addEventListener('pointercancel', endDrag);
+
+  // ---------- dragging the Number Scale line ----------
+  //
+  // Only the handle starts a drag (`touch-action: none` is on the handle alone), so
+  // the rest of the row still scrolls the page the way every other screen does. That
+  // was the objection to a drag here and it is the part worth keeping. The arrows stay
+  // next to it: they are the one-handed way, they work with a screen reader, and on a
+  // long line they beat dragging a row past fifteen others.
+  //
+  // Rows move by transform only while the finger is down. Nothing is re-rendered and
+  // ui.order is not touched until the row lands, so a half-finished drag cannot leave
+  // the line in a state nobody chose.
+  const ROW_GAP = 7; // .order-list gap
+
+  function rowsNow(list) {
+    return Array.from(list.querySelectorAll('.order-row'));
+  }
+
+  function setPos(row, n) {
+    const pos = row.querySelector('.order-pos');
+    if (pos && pos.textContent !== String(n)) pos.textContent = String(n);
+  }
+
+  root.addEventListener('pointerdown', (e) => {
+    const grip = e.target.closest('[data-grip]');
+    if (!grip || ordDrag) return;
+    const row = grip.closest('.order-row');
+    const list = row && row.closest('.order-list');
+    if (!row || !list || list.classList.contains('locked')) return;
+    const rows = rowsNow(list);
+    const from = rows.indexOf(row);
+    if (from < 0) return;
+    e.preventDefault();
+    try { grip.setPointerCapture(e.pointerId); } catch (err) { /* older browsers cope without */ }
+    ordDrag = {
+      id: e.pointerId,
+      rows,
+      ids: rows.map((r) => r.dataset.id),
+      boxes: rows.map((r) => r.getBoundingClientRect()),
+      from,
+      to: from,
+      y: e.clientY,
+      moved: false,
+    };
+    row.classList.add('lift');
+  });
+
+  root.addEventListener('pointermove', (e) => {
+    const d = ordDrag;
+    if (!d || e.pointerId !== d.id) return;
+    const dy = e.clientY - d.y;
+    if (!d.moved && Math.abs(dy) < 5) return; // a tap on the handle is not a drag
+    d.moved = true;
+    const mine = d.boxes[d.from];
+    d.rows[d.from].style.transform = 'translateY(' + Math.round(dy) + 'px)';
+    // Where the row would land: how many of the others it has been carried past.
+    const centre = mine.top + mine.height / 2 + dy;
+    let to = 0;
+    for (let i = 0; i < d.boxes.length; i++) {
+      if (i === d.from) continue;
+      if (d.boxes[i].top + d.boxes[i].height / 2 < centre) to++;
+    }
+    const step = mine.height + ROW_GAP;
+    for (let i = 0; i < d.rows.length; i++) {
+      if (i === d.from) continue;
+      let shift = 0;
+      let at = i;
+      if (to > d.from && i > d.from && i <= to) { shift = -step; at = i - 1; }
+      else if (to < d.from && i >= to && i < d.from) { shift = step; at = i + 1; }
+      d.rows[i].style.transform = shift ? 'translateY(' + shift + 'px)' : '';
+      // The numbers have to follow the row under the finger, or the line reads as
+      // 1, 2, 3 with a 1 sitting in third place.
+      setPos(d.rows[i], at + 1);
+    }
+    setPos(d.rows[d.from], to + 1);
+    if (to !== d.to) { d.to = to; Sound.play('move'); }
+  });
+
+  function endOrderDrag(e) {
+    const d = ordDrag;
+    if (!d || (e && e.pointerId !== d.id)) return;
+    ordDrag = null;
+    for (const r of d.rows) { r.style.transform = ''; r.classList.remove('lift'); }
+    // Only commit if the line on screen is still the line we are holding. A bro who
+    // joined or bowed out mid-drag rebuilds it, and reordering the old one would
+    // shuffle the wrong names.
+    const live = ui.order;
+    const same = live && live.length === d.ids.length && d.ids.every((id) => live.includes(id));
+    if (d.moved && d.to !== d.from && same) {
+      const next = d.ids.slice();
+      next.splice(d.to, 0, next.splice(d.from, 1)[0]);
+      ui.order = next;
+      Sound.play('move');
+    }
+    render();
+  }
+  root.addEventListener('pointerup', endOrderDrag);
+  root.addEventListener('pointercancel', endOrderDrag);
 
   // Clock: redraw timers and play countdown sounds (Charades only).
   setInterval(() => {

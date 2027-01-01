@@ -155,6 +155,7 @@
     'Highest': 'הגבוה ביותר',
     'you': 'אתה',
     'said nothing': 'לא הזין טקסט',
+    'Drag a bro by the handle, or use the arrows.': 'גרור ברו מהידית, או השתמש בחיצים.',
     'Move up': 'הזז למעלה',
     'Move down': 'הזז למטה',
     'Locked in': 'ננעל',

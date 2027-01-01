@@ -1111,3 +1111,39 @@ button.gc:active { transform: scale(.97); }
   cursor: pointer;
 }
 .step-btn:disabled { opacity: 0.3; cursor: default; }
+
+/* Dragging the Number Scale line.
+   touch-action: none is on the handle and nowhere else, so a finger anywhere in the
+   row still scrolls the page. Taking it off the whole row was the reason a drag was
+   rejected here before, and the arrows stay alongside for one-handed and screen-reader
+   use. The axis is vertical, so right-to-left reads the same as left-to-right. */
+.order-grip {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  width: 22px;
+  padding: 6px 4px;
+  margin-inline-start: -4px;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.order-grip i { display: block; height: 2.5px; border-radius: 2px; background: var(--muted); opacity: .55; }
+.order-row.lift {
+  position: relative;
+  z-index: 5;
+  cursor: grabbing;
+  box-shadow: 0 8px 0 rgba(26, 26, 26, .18), 0 10px 22px rgba(26, 26, 26, .22);
+  transform-origin: center;
+}
+.order-row.lift .order-grip { cursor: grabbing; opacity: 1; }
+/* Every row but the lifted one slides to make room. The lifted one follows the
+   finger, so it must not be animated or it lags behind it. */
+.order-row { transition: transform .14s cubic-bezier(.3, 1, .6, 1); }
+.order-row.lift { transition: box-shadow .14s; }
+.order-list.locked .order-row { transition: none; }
+.order-hint { margin: 0 0 8px; font-size: 12.5px; opacity: .65; text-align: center; }

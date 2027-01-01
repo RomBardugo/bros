@@ -148,9 +148,22 @@ Rooms live in memory, so run **one instance**. A restart closes every open room.
     are pure and exported, and `test-games.js` covers them directly.
   - **The ordering list is shuffled per phone** (`sc.shown`), not sent in true order or in
     the order bros typed. Either would hand out the answer.
-  - **Up and down buttons, not drag.** The app already has drag (3 of Hearts), and it was
-    the wrong tool here: a drag fights the page scroll, needs two hands, and reads
-    backwards in right-to-left. Don't "upgrade" it to a drag.
+  - **Drag by the handle, or the arrows — both, and keep both.** This used to say "no
+    drag", for three reasons. The owner asked for a drag on 2027-01-01, so it is there,
+    built so those three reasons do not come back:
+    - *A drag fights the page scroll.* `touch-action: none` is on the **handle alone**,
+      never on the row or the list, so a finger anywhere else still scrolls the page.
+      Put it on `.order-row` and the line becomes a trap on a long list.
+    - *It needs two hands.* The **arrows stay**. They are the one-handed way, the
+      screen-reader way, and on a line of twenty they beat dragging a row past fifteen
+      others. Don't remove them to tidy the row up.
+    - *It reads backwards in right-to-left.* The axis is **vertical**, so it does not.
+      The handle sits at the row's start edge via `margin-inline-start`, which flips.
+    - Rows move by `transform` only while the finger is down, and `ui.order` is not
+      touched until the row lands, so a half-finished drag cannot leave the line in a
+      state nobody chose. `render()` returns early while `ordDrag` is set — otherwise
+      another bro locking in redraws the list from under the finger — and the positions
+      are rewritten by hand during the move, or a row reads "1" while sitting third.
   - **What `view()` must never send**, and the reason each one matters:
     - another bro's **active mission text** — knowing it is exactly how you avoid being got;
     - a **secret number** before the reveal, including on the ordering screen, where it is
@@ -318,6 +331,11 @@ exactly that, and `load(rows)` puts them back at boot.
 npm start            # http://localhost:3000
 PORT=3123 npm start
 ```
+
+The Number Scale drag is client-only and has no unit test; it is covered by driving a
+real page (a 5-bro line and a 21-bro one): the row lifts, the numbers follow it, the
+line that lands is the line that locks in, a tap on the handle changes nothing, and a
+swipe on the row body is still left to the page to scroll.
 
 `node test-likely.js` (35 checks), `node test-sitout.js` (22), `node test-charades.js`
 (9), `node test-analytics.js` (25), `node test-bots.js` (73), `node test-crowd.js` (32)
