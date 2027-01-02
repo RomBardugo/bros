@@ -192,6 +192,24 @@ Rooms live in memory, so run **one instance**. A restart closes every open room.
       game's. `scaleDealt(room)` is the roster still present; `sc.line` is who is sorted.
     - `dropFromGame` takes a leaver out of `dealt` and `line` too, or the step it was
       waiting on never closes.
+  - **Reacting to an answer** (😂 🔥 💀 🤯 🤨) is on the clue board and on the reveal.
+    Five things about it are load-bearing:
+    - **The set is closed and the server holds it** (`SCALE_REACTIONS`). This is the one
+      place in Bros where a phone puts something on every other phone in the room, so it
+      may only pick from a list, never send text. An open field there is a message board
+      with the owner's name on it.
+    - **Counts go out, names do not.** `view()` sends each answer's reactions as
+      `{ emoji, n, mine }` — how many, and whether this phone is one of them. Who laughed
+      at whom is for the room to work out by looking up from their phones.
+    - **Not on the ordering screen**, and not as taste: the rows there carry the drag,
+      whose spacing maths assumes every row is one height (`mine.height + ROW_GAP`). A
+      reaction strip makes rows differ, and the line would shift by the wrong amount
+      mid-drag. Putting them there means fixing the drag to measure each row first.
+    - **The reveal is the real home for them.** The clue board closes the instant the last
+      bro writes, so in a round where everyone answers there is no board left to react on.
+      That was found by a test expecting otherwise, not by guessing.
+    - They are cleared with each new question, and a bro who leaves or bows out takes
+      theirs with them, given and received.
   - **The clock is the host's, and it starts when they say.** `scaleClock` gives the room
     30 seconds (`SCALE_CLOCK_MS`) on the clues or on the ordering, and `scaleClockStop`
     takes it back. It is deliberately **not** started with the round: these answers are
@@ -365,7 +383,7 @@ swipe on the row body is still left to the page to scroll.
 
 `node test-likely.js` (35 checks), `node test-sitout.js` (22), `node test-charades.js`
 (9), `node test-analytics.js` (25), `node test-bots.js` (73), `node test-crowd.js` (32),
-`node test-scale.js` (49) and `node test-games.js` (125) check those rules
+`node test-scale.js` (69) and `node test-games.js` (125) check those rules
 against `rooms.js` with a faked clock, so a whole night runs in milliseconds. No
 dependencies, no runner. Imposter, 3 of Hearts and Guess Who have no tests of their
 own, though `test-sitout.js` touches five of the seven games.
@@ -386,8 +404,8 @@ that quietly assumed 12 were found.
 
 `test-scale.js` is the one to run after touching Number Scale. It is built around the
 question "who is in this round": a bro walking in mid-round, a bro writing nothing, a bro
-bowing out mid-round, the host's clock, and a second round starting clean. The first two
-of those each used to leave a live room unable to move.
+bowing out mid-round, the host's clock, the reactions, and a second round starting clean.
+The first two of those each used to leave a live room unable to move.
 
 `test-analytics.js` is the one to run after touching `rooms.js` lifecycle code: it
 covers the counting, that an abandoned room still reports its minutes against the right

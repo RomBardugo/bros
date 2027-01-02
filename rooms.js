@@ -70,6 +70,10 @@ const SCALE_CLUE_MAX = 80;
 // The host starts this when the room has stopped talking, not when the round opens:
 // Number Scale is a companion game and the answers happen out loud, at their own pace.
 const SCALE_CLOCK_MS = 30 * 1000;
+// A closed list, and the server holds it. The room is reacting to each other's
+// answers, which is a thing every phone shows to every other phone: an open text
+// field there would be an unmoderated message board with the room's name on it.
+const SCALE_REACTIONS = ['\u{1F602}', '\u{1F525}', '\u{1F480}', '\u{1F92F}', '\u{1F928}'];
 const SUITS = ['H', 'D', 'C', 'S'];
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 
@@ -583,6 +587,13 @@ function createStore(opts = {}) {
       // sit waiting on a clue or a lock from somebody who is not here to give one.
       sc.dealt = sc.dealt.filter((id) => id !== playerId);
       sc.line = sc.line.filter((id) => id !== playerId);
+      delete sc.reactions[playerId];
+      for (const id of Object.keys(sc.reactions)) {
+        for (const e of Object.keys(sc.reactions[id])) {
+          sc.reactions[id][e] = sc.reactions[id][e].filter((x) => x !== playerId);
+          if (!sc.reactions[id][e].length) delete sc.reactions[id][e];
+        }
+      }
       if (playing(room).length < 3 && sc.step !== 'over') { sc.step = 'over'; endPlay(room); }
       else if (sc.step === 'clues') maybeCloseClues(room);
       else if (sc.step === 'order') maybeCloseOrdering(room);
@@ -1658,7 +1669,7 @@ function createStore(opts = {}) {
       scoring: st.scaleScoring !== false,
       prompt: null, custom: false,
       numbers: {}, clues: {}, orders: {}, locked: {}, shown: {},
-      dealt: [], line: [], endsAt: null,
+      dealt: [], line: [], endsAt: null, reactions: {},
       revealed: 0,
       roundScore: {}, error: {}, total: {},
       tags: null,
@@ -1700,6 +1711,7 @@ function createStore(opts = {}) {
     // question once a round is under way.
     sc.dealt = ids.slice();
     sc.line = [];
+    sc.reactions = {};
     sc.endsAt = null;
     stopTimer(room, 'scale');
     const drawn = drawNumbers(ids.length, sc.rangeMax, random);
@@ -2171,6 +2183,22 @@ function createStore(opts = {}) {
         if (step === 'clues') { if (canOrder(room)) toOrdering(room); }
         else revealScale(room);
       });
+    } },
+    // One tap on, one tap off. A bro can give an answer more than one of them, but only
+    // one of each, so the counts are people rather than taps.
+    scaleReact: { fn(room, me, a) {
+      const sc = requireScale(room, ['clues', 'reveal', 'summary']);
+      const emoji = String(a.emoji || '');
+      if (!SCALE_REACTIONS.includes(emoji)) throw new GameError('Unknown reaction');
+      const on = String(a.on || '');
+      if (on === me.id) throw new GameError('React to somebody else');
+      if (!sc.clues[on]) throw new GameError('There is nothing to react to yet');
+      const got = sc.reactions[on] || (sc.reactions[on] = {});
+      const who = got[emoji] || (got[emoji] = []);
+      const at = who.indexOf(me.id);
+      if (at >= 0) who.splice(at, 1); else who.push(me.id);
+      if (!who.length) delete got[emoji];
+      if (!Object.keys(got).length) delete sc.reactions[on];
     } },
     scaleClockStop: { host: true, fn(room) {
       const sc = requireScale(room, ['clues', 'order']);
@@ -2698,6 +2726,15 @@ function createStore(opts = {}) {
         satThisOne: sc.step === 'clues' ? [] : scaleDealt(room).filter((id) => !sc.clues[id]),
         endsAt: sc.endsAt,
         canOrder: canOrder(room),
+        // Counts, not the names behind them. Who laughed at whom is the kind of thing a
+        // room works out by looking up from their phones, which is the point of the game.
+        reactions: Object.keys(sc.reactions).reduce((out, id) => {
+          out[id] = SCALE_REACTIONS
+            .filter((e) => sc.reactions[id][e] && sc.reactions[id][e].length)
+            .map((e) => ({ emoji: e, n: sc.reactions[id][e].length, mine: sc.reactions[id][e].includes(me.id) }));
+          return out;
+        }, {}),
+        reactionSet: SCALE_REACTIONS,
         // THE SECRET, part two: nobody sees another bro's ordering before the reveal.
         myOrder: sc.orders[me.id] || null,
         myLocked: !!sc.locked[me.id],

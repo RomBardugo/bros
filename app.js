@@ -2245,9 +2245,12 @@
         sc.clues.map((c) => {
           const p = player(c.playerId);
           if (!p) return '';
-          return '<div class="clue-row' + (c.text ? '' : ' waiting') + '">' + avatar(p, 'xs') +
-            '<span class="clue-name">' + esc(p.name) + '</span>' +
-            (c.text ? '<span class="clue-said">\u201c' + esc(c.text) + '\u201d</span>' : '<span class="clue-said hushed">' + T('still thinking\u2026') + '</span>') +
+          return '<div class="clue-row' + (c.text ? '' : ' waiting') + '">' +
+            '<div class="clue-main">' + avatar(p, 'xs') +
+              '<span class="clue-name">' + esc(p.name) + '</span>' +
+              (c.text ? '<span class="clue-said">\u201c' + esc(c.text) + '\u201d</span>' : '<span class="clue-said hushed">' + T('still thinking\u2026') + '</span>') +
+            '</div>' +
+            (c.text ? reactStrip(sc, c.playerId) : '') +
           '</div>';
         }).join('') +
       '</div>' +
@@ -2258,6 +2261,28 @@
             '<button class="cta ghost" data-act="scaleSkip">' + T('Different question') + '</button>' +
             '<button class="cta ghost" data-act="scaleAskOpen">' + T('Ask your own') + '</button>' +
           '</div>'
+        : '') +
+    '</div>';
+  }
+
+  // Reactions on somebody else's answer. The chips that are already there come first,
+  // so tapping one is the cheap move and the picker is only for starting a new one: a
+  // full row of five buttons against every name turns a board of twenty into a wall.
+  function reactStrip(sc, id) {
+    if (id === state.me.id) return '';                 // no dead tap on your own answer
+    const got = (sc.reactions && sc.reactions[id]) || [];
+    const open = ui.reactFor === id;
+    const set = sc.reactionSet || [];
+    return '<div class="reacts">' +
+      got.map((r) => '<button class="react-chip' + (r.mine ? ' mine' : '') + '" data-act="react"' +
+        ' data-on="' + id + '" data-emoji="' + r.emoji + '">' +
+        '<span class="react-face">' + r.emoji + '</span><span class="react-n">' + r.n + '</span></button>').join('') +
+      '<button class="react-add' + (open ? ' open' : '') + '" data-act="reactOpen" data-on="' + id + '"' +
+        ' aria-label="' + T('React to this') + '">' + (open ? '\u00D7' : '\u263A+') + '</button>' +
+      (open
+        ? '<div class="react-pick">' + set.map((e) =>
+            '<button class="react-one" data-act="react" data-on="' + id + '" data-emoji="' + e + '">' + e + '</button>'
+          ).join('') + '</div>'
         : '') +
     '</div>';
   }
@@ -2381,6 +2406,7 @@
           '<div class="truth-who">' +
             '<span class="truth-name">' + (open ? esc(p.name) : '\u2026') + '</span>' +
             (open && row.clue ? '<span class="truth-said">\u201c' + esc(row.clue) + '\u201d</span>' : '') +
+            (open && row.clue ? reactStrip(sc, row.playerId) : '') +
           '</div>' +
           '<span class="truth-num">' + (open ? row.number : '?') + '</span>' +
         '</div>';
@@ -2446,6 +2472,8 @@
     const sc = state.scale;
     const head = gameBand('scale', T('Number Scale'), [], muteButton());
     let body;
+    // A picker left open on the last question should not greet the next one.
+    if (ui.reactRound !== sc.round) { ui.reactRound = sc.round; ui.reactFor = null; }
     if (sc.step === 'clues') body = (ui.asking && state.me.isHost ? scaleAskBox() : '') + scalePrompt(sc) + scaleClues(sc);
     else if (sc.step === 'order') body = scalePrompt(sc) + scaleOrdering(sc);
     else if (sc.step === 'reveal') body = scalePrompt(sc) + scaleReveal(sc);
@@ -2815,6 +2843,16 @@
     },
     scaleToOrder() { send('scaleToOrder'); },
     scaleClock() { send('scaleClock'); },
+    reactOpen(el) {
+      const on = el.getAttribute('data-on');
+      ui.reactFor = ui.reactFor === on ? null : on;
+      render();
+    },
+    react(el) {
+      ui.reactFor = null;
+      Sound.play('pop');
+      send('scaleReact', { on: el.getAttribute('data-on'), emoji: el.getAttribute('data-emoji') });
+    },
     scaleClockStop() { send('scaleClockStop'); },
     scaleSkip() { ui.clue = null; send('scaleSkip'); },
     scaleAskOpen() { ui.asking = true; render(); },

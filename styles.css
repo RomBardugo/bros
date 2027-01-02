@@ -1196,3 +1196,56 @@ button.gc:active { transform: scale(.97); }
 .sat-out-head { margin: 0 0 8px; font-family: var(--display); font-size: 20px; font-weight: 700; }
 .sat-out-note { margin: 0 0 12px; font-size: 14px; opacity: .78; line-height: 1.5; }
 .sat-out-card .lock-count { margin: 0; }
+
+/* ---- Number Scale: reacting to what a bro wrote ---- */
+/* The clue row grows a second line, so its contents stack instead of sitting in a row. */
+.clue-row { flex-direction: column; align-items: stretch; gap: 6px; }
+.clue-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.clue-main .clue-said { min-width: 0; }
+
+.reacts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  /* Lines the chips up under the words rather than under the avatar. */
+  padding-inline-start: 34px;
+}
+.react-chip,
+.react-add,
+.react-one {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--cream);
+  padding: 2px 8px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.6;
+  cursor: pointer;
+  /* An emoji in a row of buttons must not be dragged off by a slow thumb. */
+  -webkit-user-select: none;
+  user-select: none;
+}
+/* Yours is filled in, so a glance tells you whether you already laughed. */
+.react-chip.mine { background: var(--yellow); }
+.react-face { font-size: 14px; }
+.react-n { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 12px; }
+.react-add { opacity: .55; padding: 2px 7px; }
+.react-add.open { opacity: 1; background: var(--off); }
+.react-chip:active, .react-add:active, .react-one:active { transform: translateY(1px); }
+
+/* The picker sits on its own line so it never pushes the chips off the row. */
+.react-pick {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+.react-one { font-size: 17px; padding: 3px 9px; }
+
+/* On the reveal the strip hangs under the answer, inside the card. */
+.truth-who .reacts { padding-inline-start: 0; margin-top: 5px; }

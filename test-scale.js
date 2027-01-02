@@ -166,5 +166,72 @@ console.log('\n-- a second round starts clean --');
   ok('and no clock is left running', see(0).scale.endsAt === null);
 }
 
+console.log('\n-- reacting to what a bro wrote --');
+{
+  const { act, see, start, id } = build(4);
+  start();
+  for (let i = 0; i < 3; i++) act(i, 'scaleClue', { text: 'answer ' + i });
+  const FUNNY = see(0).scale.reactionSet[0];
+  ok('the phones are given the set to pick from', see(0).scale.reactionSet.length === 5);
+
+  act(1, 'scaleReact', { on: id(0), emoji: FUNNY });
+  ok('a reaction lands on the answer', see(0).scale.reactions[id(0)][0].n === 1);
+  ok('and the one who gave it sees it as theirs', see(1).scale.reactions[id(0)][0].mine === true);
+  ok('while another bro sees it as not theirs', see(2).scale.reactions[id(0)][0].mine === false);
+  ok('NOBODY IS TOLD WHO REACTED',
+    !JSON.stringify(see(2).scale.reactions).includes(id(1)), 'ids leaked into the counts');
+
+  act(2, 'scaleReact', { on: id(0), emoji: FUNNY });
+  ok('a second bro adds to the count, not a second chip', see(0).scale.reactions[id(0)].length === 1
+    && see(0).scale.reactions[id(0)][0].n === 2);
+  act(2, 'scaleReact', { on: id(0), emoji: FUNNY });
+  ok('tapping it again takes it back', see(0).scale.reactions[id(0)][0].n === 1);
+  act(1, 'scaleReact', { on: id(0), emoji: FUNNY });
+  ok('and the last one off clears the chip', see(0).scale.reactions[id(0)] === undefined);
+
+  const second = see(0).scale.reactionSet[1];
+  act(1, 'scaleReact', { on: id(0), emoji: FUNNY });
+  act(1, 'scaleReact', { on: id(0), emoji: second });
+  ok('one bro can give an answer more than one kind', see(0).scale.reactions[id(0)].length === 2);
+  ok('and the set keeps its order', see(0).scale.reactions[id(0)][0].emoji === FUNNY);
+
+  ok('you cannot react to your own answer',
+    threw(() => act(0, 'scaleReact', { on: id(0), emoji: FUNNY })) === 'React to somebody else');
+  ok('nor with an emoji the server does not hold',
+    threw(() => act(1, 'scaleReact', { on: id(2), emoji: '\uD83D\uDCA9' })) === 'Unknown reaction');
+  ok('nor on a bro who has written nothing', (() => {
+    const b = build(3); b.start();
+    b.act(0, 'scaleClue', { text: 'mine' });
+    return threw(() => b.act(0, 'scaleReact', { on: b.id(1), emoji: FUNNY })) === 'There is nothing to react to yet';
+  })());
+
+  act(0, 'scaleToOrder');
+  ok('they survive into the ordering', see(0).scale.reactions[id(0)].length === 2);
+  ok('but cannot be given there: the rows carry a drag whose spacing assumes one height',
+    threw(() => act(1, 'scaleReact', { on: id(2), emoji: FUNNY })) === 'Not now');
+
+  for (let i = 0; i < 3; i++) act(i, 'scaleLock', { order: see(i).scale.shown });
+  ok('the reveal still carries them', see(0).scale.reactions[id(0)].length === 2);
+  ok('and the room can react again once the cards are turned',
+    threw(() => act(1, 'scaleReact', { on: id(2), emoji: FUNNY })) === null);
+
+  act(0, 'scaleSummary');
+  act(0, 'scaleAgain');
+  ok('a new question starts with a clean slate', Object.keys(see(0).scale.reactions).length === 0);
+}
+
+console.log('\n-- a bro who leaves takes their reactions with them --');
+{
+  const { act, see, start, id } = build(4);
+  start();
+  for (let i = 0; i < 3; i++) act(i, 'scaleClue', { text: 'answer ' + i });
+  const FUNNY = see(0).scale.reactionSet[0];
+  act(3, 'scaleReact', { on: id(0), emoji: FUNNY });
+  act(1, 'scaleReact', { on: id(0), emoji: FUNNY });
+  ok('two bros reacted', see(0).scale.reactions[id(0)][0].n === 2);
+  act(3, 'sitOut');
+  ok('the one who bowed out no longer counts', see(0).scale.reactions[id(0)][0].n === 1);
+}
+
 console.log(fails ? '\n' + fails + ' FAILED\n' : '\nall good\n');
 process.exit(fails ? 1 : 0);
