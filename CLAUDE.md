@@ -33,6 +33,7 @@ Plain Node.js (18+) with **no dependencies** and no build step. The layout is fl
 | `bots.js` | The demo room's mock bros. One pure function, `nextBotAction`, returns the single action a bot would take next, or `WAIT`, or nothing. `rooms.js` runs it through the ordinary `act()`. Server-side only. |
 | `analytics.js` | Counts what the room does, rolled up per day in memory. Takes events from `rooms.js` through the `onEvent` hook. Holds no list of events, so memory stays flat however long the server runs. |
 | `stats-store.js` | Writes each day's numbers to a file on the Render disk and reads them back at boot, so `/stats` outlives a deploy. Off, and the app unchanged, unless `STATS_DIR` is set. |
+| `stats-import.js` | Reads the nights that exist only as `[stats]` lines in the Render log back into the store. One-off, through `STATS_SEED`; also a CLI. |
 | `stats-page.js` | Builds the `/stats` page: plain server-rendered HTML, no scripts and no fonts, so it opens on a phone on bad wifi. |
 | `characters.js` | The 21 characters (id, name, colors). Shared by the server and the client (UMD). The art is in `characters/*.svg`. |
 | `art/` | Game card art. `welcome-crew.svg` is also the home-screen animation — see below. |
@@ -390,6 +391,36 @@ So the day's numbers go to a **disk**, through `stats-store.js`:
   two seconds before the process exits.
 - The window on disk is 400 days; older files are deleted as they are read past.
 
+### Importing the nights from before the disk
+
+Every night before 2027-01-02 exists only as `[stats]` lines in Render's log viewer.
+`stats-import.js` turns a saved log into stored days, either as a CLI
+(`node stats-import.js <log-file>`) or at boot by pointing **`STATS_SEED`** at a file.
+It only fills days the disk does not already have, so it is idempotent and safe to
+leave set; a night counted live is never overwritten by one reconstructed from a log.
+
+Three things it has to get right, each found by testing rather than reasoning:
+
+- **The breadcrumb says `peakRooms`; a stored row says `peak`.** Miss the rename and
+  every imported night reports a peak of zero.
+- **A day can hold several runs.** Counting was in memory, so each restart began again
+  at zero and a day's lines climb, drop to nothing and climb again. The last line of a
+  day is the last *run*, not the day, so each run is closed off and the totals added.
+  The run boundary comes from the **boot line** the server prints (`Bros is live on`,
+  or the newer `[stats] store at`), with a fall in the counters as a fallback for a
+  pasted excerpt that has no boot line in it. The fallback alone is not enough: a
+  two-run test produced two identical lines, nothing fell, and the restart was
+  invisible — six visits were reported as three.
+- **A truncated line must be reported, not skipped.** Log viewers cut long lines, and
+  the regex is deliberately not anchored on a closing brace so a half-line is counted
+  as unreadable instead of quietly dropping a night.
+
+**The numbers it produces are not exact, and it says so.** Visits, rooms and joins add
+up correctly: they are things that happened. *Visitors does not* — a phone that came
+back after a restart is counted once per run, so the figure is an upper bound and there
+is no way to tell from a count. Where a restart leaves no trace at all, visits are a
+lower bound instead. An imported night is a reconstruction; a stored one is a record.
+
 The **server log still carries the same numbers** as a `[stats] {...}` line every five
 minutes and on `SIGTERM`. That is belt and braces, and it is what the history before
 2027-01-02 exists as — Render's log viewer is the only place those nights were recorded.
@@ -412,8 +443,8 @@ swipe on the row body is still left to the page to scroll.
 
 `node test-likely.js` (35 checks), `node test-sitout.js` (22), `node test-charades.js`
 (9), `node test-analytics.js` (25), `node test-bots.js` (73), `node test-crowd.js` (32),
-`node test-scale.js` (69), `node test-stats-store.js` (23) and `node test-games.js` (125)
-check those rules
+`node test-scale.js` (69), `node test-stats-store.js` (23), `node test-stats-import.js` (24)
+and `node test-games.js` (125) check those rules
 against `rooms.js` with a faked clock, so a whole night runs in milliseconds. No
 dependencies, no runner. Imposter, 3 of Hearts and Guess Who have no tests of their
 own, though `test-sitout.js` touches five of the seven games.
@@ -441,6 +472,11 @@ The first two of those each used to leave a live room unable to move.
 numbers. It covers a night surviving a restart without double-counting a phone, a
 finished day keeping its count and losing its ids, and the three ways a disk can be
 unusable (absent, unwritable, holding a corrupt file) — none of which may throw.
+
+`test-stats-import.js` covers reading the log back: a night split across restarts
+adding up, the two runs that reach the same totals and need the boot line to be told
+apart, a truncated line being reported rather than dropped, and an import never
+overwriting a night the disk already holds.
 
 `test-analytics.js` is the one to run after touching `rooms.js` lifecycle code: it
 covers the counting, that an abandoned room still reports its minutes against the right

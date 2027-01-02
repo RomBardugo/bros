@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const { createStore, GameError } = require('./rooms');
 const { createAnalytics, dayKey, DAY_MS } = require('./analytics');
 const { createStatsStore } = require('./stats-store');
+const { parseBreadcrumbs, seedInto } = require('./stats-import');
 const { statsPage } = require('./stats-page');
 
 // Works both in this repo layout (server/ + public/) and in a flat deploy copy.
@@ -60,6 +61,18 @@ function createServer() {
   // Read the history back before anything can be counted, or the first event of the
   // night would create today's row and the stored one would overwrite it.
   if (statsStore) {
+    // A one-off: STATS_SEED points at a saved server log, and the nights it holds are
+    // written to the disk for any day the disk does not already have. Days already
+    // stored are left alone — the live numbers are the real ones. Safe to leave set.
+    const seed = process.env.STATS_SEED || '';
+    if (seed) {
+      try {
+        const res = parseBreadcrumbs(require('fs').readFileSync(seed, 'utf8'));
+        seedInto(statsStore, res.rows, (s) => console.log(s));
+      } catch (e) {
+        console.log('[stats] could not import ' + seed + ': ' + (e.code || e.message));
+      }
+    }
     const rows = statsStore.read();
     analytics.load(rows);
     console.log('[stats] store at ' + statsStore.dir + ', ' + rows.length + ' day(s) read back');
