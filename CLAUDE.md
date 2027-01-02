@@ -2,7 +2,7 @@
 
 Notes for Claude (and anyone else) working on **Bros**, a site for live party games. Everyone plays from their own phone in one shared room. See `README.md` for what each game does from the player's side.
 
-## Status (2026-12-29)
+## Status (2027-01-02)
 
 - **Live:** https://bros-tyel.onrender.com (Render free plan, one instance). https://brozgamez.onrender.com is a second service, kept for the owner to switch to later; it has its own rooms and is not kept up to date. Deploy to the live one.
 - **Deploys are manual.** Pushing to `main` does NOT deploy by itself, because the Render service was created from the public repo URL and has no GitHub webhook. After a push, the owner opens Render and runs **Manual Deploy → Deploy latest commit**. So treat a push to `main` as "going live" and only push there when the owner approves.
@@ -171,8 +171,34 @@ Rooms live in memory, so run **one instance**. A restart closes every open room.
     - another bro's **ordering** before the reveal.
     `test-games.js` asserts all three, and the browser test re-checks them against the
     real page HTML rather than the API, because a leak in a template is still a leak.
-  - A bro who **did not lock** before a forced reveal scores nothing and is shown as such;
-    one who **wrote nothing** still appears in the line, so the positions do not shift.
+  - **Writing a clue is what puts a bro in the round.** One who wrote nothing is not in
+    the line, is not ordered, does not order and is not scored: they are shown as sitting
+    that round out, by name to the room and on their own phone, and they are back in on
+    the next question. This replaced the older rule that kept them in the line "so the
+    positions do not shift". The owner asked for the change on 2027-01-02, and it is also
+    what stops the room waiting on the one bro who is not looking at their phone.
+  - A bro who **did not lock** before a forced reveal scores nothing and is shown as such.
+  - **A round has a roster, fixed when it is dealt** (`sc.dealt`), and a line, fixed when
+    the clues close (`sc.line`). Neither is ever recomputed from `playing(room)`, and this
+    is the single most important thing in the game:
+    - The numbers and the per-phone shuffled lines are dealt **once**. Checking the steps
+      against the room instead wedged a live party on 2027-01-02: a bro walked in
+      mid-round, so the clue step waited for a clue he had no number to give, and then
+      **every lock was refused for everybody** — each phone sent the line it had been
+      shown, one bro short of what the server was counting, and got "Put everyone in the
+      line first" for ever. `test-scale.js` opens with that exact case.
+    - `playing(room)` answers "who is in the room". Once a round is running that is a
+      different question from "who is in this round", and only the second one is the
+      game's. `scaleDealt(room)` is the roster still present; `sc.line` is who is sorted.
+    - `dropFromGame` takes a leaver out of `dealt` and `line` too, or the step it was
+      waiting on never closes.
+  - **The clock is the host's, and it starts when they say.** `scaleClock` gives the room
+    30 seconds (`SCALE_CLOCK_MS`) on the clues or on the ordering, and `scaleClockStop`
+    takes it back. It is deliberately **not** started with the round: these answers are
+    given out loud and at the room's own pace, and a clock running from the first second
+    turns a companion game into a quiz. Out of time on the clues closes the line around
+    whoever wrote something; with fewer than two of those there is nothing to order, so
+    the room stays put rather than break.
 
 - **Sitting a game out** (any player, any game): a bro who has had enough taps **Sit
   this one out** under the game. They stay in the room and in the player list, and
@@ -338,8 +364,8 @@ line that lands is the line that locks in, a tap on the handle changes nothing, 
 swipe on the row body is still left to the page to scroll.
 
 `node test-likely.js` (35 checks), `node test-sitout.js` (22), `node test-charades.js`
-(9), `node test-analytics.js` (25), `node test-bots.js` (73), `node test-crowd.js` (32)
-and `node test-games.js` (125) check those rules
+(9), `node test-analytics.js` (25), `node test-bots.js` (73), `node test-crowd.js` (32),
+`node test-scale.js` (49) and `node test-games.js` (125) check those rules
 against `rooms.js` with a faked clock, so a whole night runs in milliseconds. No
 dependencies, no runner. Imposter, 3 of Hearts and Guess Who have no tests of their
 own, though `test-sitout.js` touches five of the seven games.
@@ -357,6 +383,11 @@ does reaches the analytics store.
 `test-crowd.js` is the one to run after touching anything that counts players. It fills
 a room with 13, 21, 30 and 60 bros and starts every game in it, which is how the things
 that quietly assumed 12 were found.
+
+`test-scale.js` is the one to run after touching Number Scale. It is built around the
+question "who is in this round": a bro walking in mid-round, a bro writing nothing, a bro
+bowing out mid-round, the host's clock, and a second round starting clean. The first two
+of those each used to leave a live room unable to move.
 
 `test-analytics.js` is the one to run after touching `rooms.js` lifecycle code: it
 covers the counting, that an abandoned room still reports its minutes against the right

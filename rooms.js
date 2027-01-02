@@ -67,6 +67,9 @@ const SCALE_EXACT = 10;         // dead on
 const SCALE_NEAR = 5;           // one place out
 const SCALE_PERFECT = 15;       // everyone else exactly right
 const SCALE_CLUE_MAX = 80;
+// The host starts this when the room has stopped talking, not when the round opens:
+// Number Scale is a companion game and the answers happen out loud, at their own pace.
+const SCALE_CLOCK_MS = 30 * 1000;
 const SUITS = ['H', 'D', 'C', 'S'];
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 
@@ -576,6 +579,10 @@ function createStore(opts = {}) {
       // guesses too, or the scoring compares against a line that no longer exists.
       for (const id of Object.keys(sc.orders)) sc.orders[id] = sc.orders[id].filter((x) => x !== playerId);
       for (const id of Object.keys(sc.shown)) sc.shown[id] = sc.shown[id].filter((x) => x !== playerId);
+      // Out of the round as well as out of the room, or the step never closes: it would
+      // sit waiting on a clue or a lock from somebody who is not here to give one.
+      sc.dealt = sc.dealt.filter((id) => id !== playerId);
+      sc.line = sc.line.filter((id) => id !== playerId);
       if (playing(room).length < 3 && sc.step !== 'over') { sc.step = 'over'; endPlay(room); }
       else if (sc.step === 'clues') maybeCloseClues(room);
       else if (sc.step === 'order') maybeCloseOrdering(room);
@@ -1651,6 +1658,7 @@ function createStore(opts = {}) {
       scoring: st.scaleScoring !== false,
       prompt: null, custom: false,
       numbers: {}, clues: {}, orders: {}, locked: {}, shown: {},
+      dealt: [], line: [], endsAt: null,
       revealed: 0,
       roundScore: {}, error: {}, total: {},
       tags: null,
@@ -1684,60 +1692,100 @@ function createStore(opts = {}) {
     sc.roundScore = {};
     sc.error = {};
     sc.tags = null;
+    // WHO THIS ROUND BELONGS TO, fixed here and never recomputed. A bro who walks in
+    // while the round is running was dealt no number and was shown no line, so counting
+    // them as a player of it left the room waiting for a clue that could not come and
+    // refusing every lock, for everybody, for ever. `dealt` is the answer to "who is in
+    // this round"; `playing(room)` answers "who is in the room", which is a different
+    // question once a round is under way.
+    sc.dealt = ids.slice();
+    sc.line = [];
+    sc.endsAt = null;
+    stopTimer(room, 'scale');
     const drawn = drawNumbers(ids.length, sc.rangeMax, random);
     ids.forEach((id, i) => { sc.numbers[id] = drawn[i]; });
-    // Everyone sorts a differently shuffled list, so the order it arrives in cannot
-    // hint at anything: not the real numbers, not who typed first.
-    for (const id of ids) sc.shown[id] = shuffle(ids.slice());
+  }
+
+  // The bros this round still counts: dealt in, and still in the room and playing.
+  function scaleDealt(room) {
+    const sc = room.scale;
+    const live = new Set(playing(room).map((p) => p.id));
+    return sc.dealt.filter((id) => live.has(id));
   }
 
   function scaleTrueOrder(room) {
     const sc = room.scale;
-    return playing(room).map((p) => p.id)
-      .filter((id) => sc.numbers[id] != null)
+    return sc.line.filter((id) => sc.numbers[id] != null)
       .sort((a, b) => sc.numbers[a] - sc.numbers[b]);
   }
 
   function maybeCloseClues(room) {
     const sc = room.scale;
     if (sc.step !== 'clues') return;
-    if (playing(room).every((p) => sc.clues[p.id])) toOrdering(room);
+    if (scaleDealt(room).every((id) => sc.clues[id])) toOrdering(room);
   }
 
+  // Writing a clue is what puts a bro in the line. One who wrote nothing is not
+  // ordered and does not order: they sat the round out, and the room neither waits
+  // for their lock nor hands them marks for a question they ignored.
   function toOrdering(room) {
     const sc = room.scale;
     sc.step = 'order';
+    sc.endsAt = null;
+    stopTimer(room, 'scale');
+    sc.line = scaleDealt(room).filter((id) => sc.clues[id]);
+    // Everyone sorts a differently shuffled line, so the order it arrives in cannot
+    // hint at anything: not the real numbers, not who typed first.
+    for (const id of sc.line) sc.shown[id] = shuffle(sc.line.slice());
+  }
+
+  // Two is the fewest that can be put in an order at all.
+  function canOrder(room) {
+    return scaleDealt(room).filter((id) => room.scale.clues[id]).length >= 2;
   }
 
   function maybeCloseOrdering(room) {
     const sc = room.scale;
     if (sc.step !== 'order') return;
-    if (playing(room).every((p) => sc.locked[p.id])) revealScale(room);
+    if (sc.line.length && sc.line.every((id) => sc.locked[id])) revealScale(room);
   }
 
   function revealScale(room) {
     const sc = room.scale;
     sc.step = 'reveal';
     sc.revealed = 0;
+    sc.endsAt = null;
+    stopTimer(room, 'scale');
     const truth = scaleTrueOrder(room);
-    for (const p of playing(room)) {
-      const guess = sc.orders[p.id];
+    for (const id of sc.line) {
+      const guess = sc.orders[id];
       // No lock, no score. Nothing is taken away either: they simply sat the maths out.
-      if (!guess || !sc.locked[p.id]) { sc.roundScore[p.id] = null; sc.error[p.id] = null; continue; }
-      const r = scoreGuess(guess, truth, p.id);
-      sc.roundScore[p.id] = sc.scoring ? r.points : 0;
-      sc.error[p.id] = r.error;
-      if (sc.scoring) sc.total[p.id] = (sc.total[p.id] || 0) + r.points;
+      if (!guess || !sc.locked[id]) { sc.roundScore[id] = null; sc.error[id] = null; continue; }
+      const r = scoreGuess(guess, truth, id);
+      sc.roundScore[id] = sc.scoring ? r.points : 0;
+      sc.error[id] = r.error;
+      if (sc.scoring) sc.total[id] = (sc.total[id] || 0) + r.points;
     }
-    const scored = playing(room).filter((p) => sc.error[p.id] != null);
+    const scored = sc.line.filter((id) => sc.error[id] != null);
     if (scored.length > 1) {
-      const best = scored.reduce((a, b) => (sc.error[b.id] < sc.error[a.id] ? b : a));
-      const worst = scored.reduce((a, b) => (sc.error[b.id] > sc.error[a.id] ? b : a));
+      const best = scored.reduce((a, b) => (sc.error[b] < sc.error[a] ? b : a));
+      const worst = scored.reduce((a, b) => (sc.error[b] > sc.error[a] ? b : a));
       sc.tags = {
-        sharpest: sc.error[best.id] < sc.error[worst.id] ? best.id : null,
-        lost: sc.error[worst.id] > sc.error[best.id] ? worst.id : null,
+        sharpest: sc.error[best] < sc.error[worst] ? best : null,
+        lost: sc.error[worst] > sc.error[best] ? worst : null,
       };
     }
+  }
+
+  // The line a phone sends back has to be the line it was shown: the same bros, each
+  // once. Checking against the room instead would refuse every lock the moment anybody
+  // walked in mid-round, which is exactly what it used to do.
+  function scaleLine(room, me, order) {
+    const sc = room.scale;
+    if (!sc.line.includes(me.id)) throw new GameError('You sat this round out');
+    const given = Array.isArray(order) ? order.filter((id) => sc.line.includes(id)) : [];
+    if (new Set(given).size !== sc.line.length) throw new GameError('Put everyone in the line first');
+    return given;
   }
 
   function requireScale(room, steps) {
@@ -2101,26 +2149,42 @@ function createStore(opts = {}) {
       maybeCloseClues(room);
     } },
     scaleToOrder: { host: true, fn(room) {
-      const sc = requireScale(room, ['clues']);
-      // The host can move on without everyone typing: somebody always forgets. Their
-      // card still appears in the list so the positions do not shift.
-      if (!Object.keys(sc.clues).length) throw new GameError('Nobody has written anything yet');
+      requireScale(room, ['clues']);
+      // The host can move on without everyone typing: somebody always forgets. The bros
+      // who did write are the line; the ones who did not sit the round out.
+      if (!canOrder(room)) throw new GameError('Two bros have to write something first');
       toOrdering(room);
+    } },
+    // The clock is the host's to start, whenever the room has stopped talking. It is not
+    // started with the round: these answers are given out loud and a timer on the whole
+    // room from the first second is a different game.
+    scaleClock: { host: true, fn(room) {
+      const sc = requireScale(room, ['clues', 'order']);
+      const step = sc.step;
+      sc.endsAt = now() + SCALE_CLOCK_MS;
+      setTimer(room, 'scale', SCALE_CLOCK_MS, () => {
+        if (!room.scale || room.scale.step !== step) return;
+        room.scale.endsAt = null;
+        // Out of time on the clues means the line closes around whoever wrote something.
+        // If fewer than two did, there is nothing to order, so the room stays put and the
+        // host can give them longer.
+        if (step === 'clues') { if (canOrder(room)) toOrdering(room); }
+        else revealScale(room);
+      });
+    } },
+    scaleClockStop: { host: true, fn(room) {
+      const sc = requireScale(room, ['clues', 'order']);
+      sc.endsAt = null;
+      stopTimer(room, 'scale');
     } },
     scaleOrder: { fn(room, me, a) {
       const sc = requireScale(room, ['order']);
       if (sc.locked[me.id]) throw new GameError('You already locked that in');
-      const ids = playing(room).map((p) => p.id);
-      const given = Array.isArray(a.order) ? a.order.filter((id) => ids.includes(id)) : [];
-      if (new Set(given).size !== ids.length) throw new GameError('Put everyone in the line first');
-      sc.orders[me.id] = given;
+      sc.orders[me.id] = scaleLine(room, me, a.order);
     } },
     scaleLock: { fn(room, me, a) {
       const sc = requireScale(room, ['order']);
-      const ids = playing(room).map((p) => p.id);
-      const given = Array.isArray(a.order) ? a.order.filter((id) => ids.includes(id)) : [];
-      if (new Set(given).size !== ids.length) throw new GameError('Put everyone in the line first');
-      sc.orders[me.id] = given;
+      sc.orders[me.id] = scaleLine(room, me, a.order);
       sc.locked[me.id] = true;
       maybeCloseOrdering(room);
     } },
@@ -2605,6 +2669,9 @@ function createStore(opts = {}) {
     if (room.stage === 'scale' && sc) {
       const open = sc.step === 'reveal' || sc.step === 'summary' || sc.step === 'over';
       const ids = playing(room).map((p) => p.id);
+      // Before the line is drawn the board is everyone the round was dealt to, so the
+      // room can see who has not written yet. After that it is the line itself.
+      const board = sc.step === 'clues' ? scaleDealt(room) : sc.line;
       const truth = open ? scaleTrueOrder(room) : [];
       out.scale = {
         step: sc.step,
@@ -2623,18 +2690,25 @@ function createStore(opts = {}) {
         myClue: sc.clues[me.id] || '',
         // The clue board is public on purpose: it is the shared memory of what was
         // said out loud. The numbers behind the clues are not.
-        clues: ids.map((id) => ({ playerId: id, text: sc.clues[id] || null })),
+        clues: board.map((id) => ({ playerId: id, text: sc.clues[id] || null })),
+        // Who this round belongs to, so a phone never builds a line the server will refuse.
+        line: sc.line.slice(),
+        inLine: sc.line.includes(me.id),
+        // Dealt in, wrote nothing: shown as sitting the round out rather than silently dropped.
+        satThisOne: sc.step === 'clues' ? [] : scaleDealt(room).filter((id) => !sc.clues[id]),
+        endsAt: sc.endsAt,
+        canOrder: canOrder(room),
         // THE SECRET, part two: nobody sees another bro's ordering before the reveal.
         myOrder: sc.orders[me.id] || null,
         myLocked: !!sc.locked[me.id],
-        shown: sc.shown[me.id] || ids,
-        lockedCount: ids.filter((id) => sc.locked[id]).length,
-        lockedIds: ids.filter((id) => sc.locked[id]),
+        shown: sc.shown[me.id] || sc.line.slice(),
+        lockedCount: sc.line.filter((id) => sc.locked[id]).length,
+        lockedIds: sc.line.filter((id) => sc.locked[id]),
         total: ids.map((id) => ({ playerId: id, n: sc.total[id] || 0 }))
           .sort((a, b) => b.n - a.n),
         revealed: sc.revealed,
         truth: open ? truth.map((id) => ({ playerId: id, number: sc.numbers[id], clue: sc.clues[id] || null })) : null,
-        guesses: open ? ids.map((id) => ({
+        guesses: open ? sc.line.map((id) => ({
           playerId: id,
           order: sc.orders[id] || null,
           locked: !!sc.locked[id],

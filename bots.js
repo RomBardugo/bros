@@ -146,8 +146,11 @@ function scaleMove(sc, bot, ids, rnd) {
   if (sc.step === 'clues' && !sc.clues[bot.id]) {
     return { type: 'scaleClue', text: pick(BOT_CLUES, rnd) };
   }
-  if (sc.step === 'order' && !sc.locked[bot.id]) {
-    return { type: 'scaleLock', order: shuffled(ids, rnd) };
+  // The line, not the room. Once a bro can miss the question and drop out of the round,
+  // `ids` is the wrong list: ordering it gets every lock refused, and a bot outside the
+  // line has nothing to lock at all.
+  if (sc.step === 'order' && sc.line.includes(bot.id) && !sc.locked[bot.id]) {
+    return { type: 'scaleLock', order: shuffled(sc.line, rnd) };
   }
   return null;
 }

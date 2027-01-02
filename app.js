@@ -2229,8 +2229,6 @@
   }
 
   function scaleClues(sc) {
-    const r = state.room;
-    const live = r.players.filter((p) => !p.satOut);
     const done = sc.clues.filter((c) => c.text).length;
     const mine = sc.myClue;
     return '<div class="scale-clues">' +
@@ -2243,7 +2241,7 @@
         '</div>' +
       '</div>' +
       '<div class="clue-board">' +
-        '<div class="clue-count">' + T('{a} of {b} have answered', { a: done, b: live.length }) + '</div>' +
+        '<div class="clue-count">' + T('{a} of {b} have answered', { a: done, b: sc.clues.length }) + '</div>' +
         sc.clues.map((c) => {
           const p = player(c.playerId);
           if (!p) return '';
@@ -2253,13 +2251,27 @@
           '</div>';
         }).join('') +
       '</div>' +
+      scaleClock(sc) +
       (state.me.isHost
         ? '<div class="host-bar">' +
-            '<button class="cta" data-act="scaleToOrder">' + T('Everyone has said it \u2014 line them up') + '</button>' +
+            '<button class="cta" data-act="scaleToOrder"' + dis(!sc.canOrder) + '>' + T('Everyone has said it \u2014 line them up') + '</button>' +
             '<button class="cta ghost" data-act="scaleSkip">' + T('Different question') + '</button>' +
             '<button class="cta ghost" data-act="scaleAskOpen">' + T('Ask your own') + '</button>' +
           '</div>'
         : '') +
+    '</div>';
+  }
+
+  // The host starts this when the talking has died down, not when the round opens. A
+  // clock running from the first second turns a game played out loud into a quiz.
+  function scaleClock(sc) {
+    const left = sc.endsAt ? secondsLeft(sc.endsAt) : null;
+    return '<div class="scale-clock' + (left != null ? ' running' : '') + '">' +
+      (left != null
+        ? '<span class="clock-left' + (left <= 10 ? ' low' : '') + '">' + left + '</span>' +
+          '<span class="clock-word">' + T('seconds left') + '</span>' +
+          (state.me.isHost ? '<button class="cta ghost" data-act="scaleClockStop">' + T('Stop the clock') + '</button>' : '')
+        : (state.me.isHost ? '<button class="cta ghost" data-act="scaleClock">' + T('Start 30 seconds') + '</button>' : '')) +
     '</div>';
   }
 
@@ -2278,13 +2290,15 @@
     return ui.order;
   }
 
-  // Up and down buttons rather than drag. Dragging a list on a phone fights the page
-  // scroll, and it has to work left-handed, one-thumbed and in right-to-left, where a
-  // drag reads backwards. Two buttons never do.
+  // Drag by the handle or use the arrows: both, and both on purpose. See CLAUDE.md for
+  // the three reasons the arrows are not tidied away.
+  //
+  // A bro who wrote nothing is not in the line, so there is nothing here for them to
+  // sort. They get told that rather than an empty list.
   function scaleOrdering(sc) {
+    if (!sc.inLine) return scaleSatOut(sc);
     const order = workingOrder(sc);
     const locked = sc.myLocked;
-    const r = state.room;
     const clueOf = (id) => { const c = sc.clues.find((x) => x.playerId === id); return c ? c.text : null; };
     return '<div class="scale-order">' +
       // Held, not printed. The number is still the only secret in the game at this
@@ -2321,8 +2335,32 @@
         ? '<div class="locked-bar">' + icon('lock', 20) + T('Locked in') +
             '<button data-act="scaleUnlock">' + T('Change it') + '</button></div>'
         : '<button class="cta" data-act="scaleLock">' + T('Lock in my order') + '</button>') +
-      '<p class="lock-count">' + T('{a} of {b} locked in', { a: sc.lockedCount, b: sc.shown.length }) + '</p>' +
-      (state.me.isHost && !sc.shown.every((id) => sc.lockedIds.includes(id))
+      '<p class="lock-count">' + T('{a} of {b} locked in', { a: sc.lockedCount, b: sc.line.length }) + '</p>' +
+      scaleSatLine(sc) +
+      scaleClock(sc) +
+      (state.me.isHost && !sc.line.every((id) => sc.lockedIds.includes(id))
+        ? '<button class="cta ghost" data-act="scaleReveal">' + T('Reveal without waiting') + '</button>' : '') +
+    '</div>';
+  }
+
+  // Named, not hidden: a bro who missed the question should be able to see why they are
+  // not in the line, and the room should know the line is short on purpose.
+  function scaleSatLine(sc) {
+    const out = (sc.satThisOne || []).map((id) => player(id)).filter(Boolean);
+    if (!out.length) return '';
+    return '<p class="sat-line">' + T('Sitting this one out: {who}', { who: out.map((p) => esc(p.name)).join(', ') }) + '</p>';
+  }
+
+  // What the bro who wrote nothing sees in place of the line.
+  function scaleSatOut(sc) {
+    return '<div class="scale-order">' +
+      '<div class="sat-out-card">' +
+        '<p class="sat-out-head">' + T('You sat this one out') + '</p>' +
+        '<p class="sat-out-note">' + T('You did not write what you said, so you are not in the line this round. You are back in on the next question.') + '</p>' +
+        '<p class="lock-count">' + T('{a} of {b} locked in', { a: sc.lockedCount, b: sc.line.length }) + '</p>' +
+      '</div>' +
+      scaleClock(sc) +
+      (state.me.isHost && !sc.line.every((id) => sc.lockedIds.includes(id))
         ? '<button class="cta ghost" data-act="scaleReveal">' + T('Reveal without waiting') + '</button>' : '') +
     '</div>';
   }
@@ -2776,6 +2814,8 @@
       send('scaleClue', { text });
     },
     scaleToOrder() { send('scaleToOrder'); },
+    scaleClock() { send('scaleClock'); },
+    scaleClockStop() { send('scaleClockStop'); },
     scaleSkip() { ui.clue = null; send('scaleSkip'); },
     scaleAskOpen() { ui.asking = true; render(); },
     scaleAsk() {
@@ -3281,6 +3321,18 @@
     // Don't Get Got has two counting-down things on screen: the five-second undo and
     // the cooldown after a catch. Neither gets a broadcast per second, so they only
     // move if the page repaints itself.
+    // Number Scale's clock is started by hand, so there is no broadcast per second
+    // behind it either.
+    const nsc = state.scale;
+    if (nsc && nsc.endsAt && (nsc.step === 'clues' || nsc.step === 'order')) {
+      active = true;
+      const s = secondsLeft(nsc.endsAt);
+      const key = 'ns' + s;
+      if (s > 0 && s <= 5 && lastSecond !== key) {
+        lastSecond = key;
+        Sound.play('tick');
+      }
+    }
     const gt = state.gotcha;
     if (gt && gt.step === 'play') {
       if (gt.pending && gt.pending.until > now()) active = true;
