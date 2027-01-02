@@ -1,0 +1,224 @@
+/* ---- Red Light (דג מלוח) — every new style for this game ----
+   On approval this moves to the end of styles.css. Nothing here overrides the
+   live sheet; it only adds. */
+
+/* ======== the yard ========
+   The counter stands at the top with his back to everyone. The bros come up the
+   screen towards him, each in their own lane so nobody hides behind anybody. The
+   axis is vertical, which reads the same in Hebrew. */
+.yard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  border: var(--line);
+  border-radius: 20px;
+  background: linear-gradient(180deg, #F7E7D4 0%, #FFF4E9 58%);
+  box-shadow: 0 4px 0 var(--ink);
+  overflow: hidden;
+}
+
+/* the counter's end */
+.yard-top {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 12px 10px 8px;
+  background: var(--cream-2);
+  border-bottom: 3.5px dashed var(--ink);
+}
+.yard-top .count-fig { position: relative; width: 104px; height: 104px; }
+.yard-top .count-fig .cimg { filter: none; }
+.count-ring {
+  position: absolute; inset: -5px;
+  border-radius: 50%;
+  border: 3.5px solid var(--ink);
+  background: var(--coral);
+}
+.count-face {
+  position: absolute; inset: 0;
+  border-radius: 50%; overflow: hidden;
+  border: 3.5px solid var(--ink);
+  background: var(--coral);
+}
+/* Eyes covered: the hands are drawn over the face rather than the face swapped,
+   so one picture per character is still all the art there is. */
+.count-hands {
+  position: absolute; left: 50%; top: 44%;
+  transform: translate(-50%, -50%);
+  display: flex; gap: 3px;
+  z-index: 3;
+}
+/* Two palms, not two lenses. Sitting neatly on the eyes read as spectacles, so they
+   are wider than the eye line, overlap the cheeks, and carry finger creases. */
+.count-hands i {
+  position: relative;
+  display: block; width: 38px; height: 30px;
+  border: 3.5px solid var(--ink); border-radius: 16px 16px 19px 19px;
+  background: #F6C9A6;
+}
+.count-hands i::before {
+  content: ''; position: absolute; left: 6px; right: 6px; top: 7px; height: 13px;
+  border-inline-start: 2.5px solid rgba(46, 33, 30, .45);
+  border-inline-end: 2.5px solid rgba(46, 33, 30, .45);
+  box-shadow: inset 0 0 0 0 transparent;
+}
+/* the thumb, tucked under */
+.count-hands i::after {
+  content: ''; position: absolute; bottom: -5px; width: 15px; height: 10px;
+  border: 3.5px solid var(--ink); border-radius: 0 0 9px 9px; border-top: 0;
+  background: #F6C9A6;
+}
+.count-hands i:first-child::after { inset-inline-start: 5px; }
+.count-hands i:last-child::after { inset-inline-end: 5px; }
+.yard-top .count-name {
+  margin-top: 7px;
+  font-family: var(--display); font-weight: 800; font-size: 15px;
+}
+.yard-top .count-role { font-size: 12px; opacity: .7; margin-top: 1px; }
+
+/* the line you have to touch */
+.touch-line {
+  position: absolute; left: 0; right: 0;
+  height: 0; border-top: 3.5px dashed var(--coral);
+  z-index: 1;
+}
+.touch-tag {
+  position: absolute; inset-inline-end: 8px; top: -9px;
+  background: var(--coral); color: #fff;
+  border: 2.5px solid var(--ink); border-radius: 99px;
+  padding: 0 8px; font-size: 11px; font-weight: 800;
+}
+
+/* ======== the lanes ======== */
+.lanes { position: relative; flex: 1 1 auto; min-height: 0; display: flex; }
+.lane { position: relative; flex: 1 1 0; min-width: 0; }
+/* a faint rail so a bro's progress up their own lane is readable */
+.lane::before {
+  content: ''; position: absolute; left: 50%; top: 6px; bottom: 6px;
+  width: 2px; margin-left: -1px;
+  background: repeating-linear-gradient(180deg, rgba(46,33,30,.16) 0 5px, transparent 5px 11px);
+}
+.bro {
+  position: absolute; left: 50%;
+  transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  transition: bottom .18s cubic-bezier(.3, 1, .6, 1);
+  z-index: 2;
+}
+.bro .bro-nm {
+  background: #fff; border: 2px solid var(--ink); border-radius: 99px;
+  padding: 0 6px; font-size: 10.5px; font-weight: 700; white-space: nowrap;
+}
+.bro.me .bro-nm { background: var(--coral); color: #fff; }
+/* your own bro wears a halo, so you never hunt for yourself */
+.bro.me .cface { box-shadow: 0 0 0 3px var(--orange); }
+
+/* Eyes covered: the counter knows they are there, not who has crept up. This is
+   what makes it fair, and it is the whole reason he has to guess. */
+.yard.blind .bro { filter: blur(6px) saturate(.75); opacity: .85; }
+.yard.blind .bro-nm { opacity: 0; }
+
+/* ======== the tell ========
+   Caught mid-step: leaning forward, one foot off the ground, a puff of dust. It
+   is visible but not labelled — the counter has about a second before everyone
+   settles into the same still pose. */
+.bro.stepping { animation: brostep .42s ease-in-out infinite alternate; }
+@keyframes brostep {
+  from { transform: translateX(-50%) rotate(-11deg) translateY(1px); }
+  to   { transform: translateX(-50%) rotate(11deg) translateY(-6px); }
+}
+/* Two short lines trailing behind, the way a comic draws a thing that just moved.
+   This is the part that makes the tell findable; the tilt alone reads as nothing. */
+.streak { position: absolute; top: 9px; inset-inline-start: -13px; display: flex; flex-direction: column; gap: 4px; }
+.streak i { display: block; width: 11px; height: 3px; border-radius: 2px; background: rgba(46, 33, 30, .38); }
+.streak i:last-child { width: 7px; margin-inline-start: 3px; }
+.dust { position: absolute; bottom: -4px; left: 50%; transform: translateX(-50%); display: flex; gap: 2px; }
+.dust i { display: block; width: 5px; height: 5px; border-radius: 50%; background: rgba(46, 33, 30, .22); }
+.dust i:nth-child(2) { width: 7px; height: 7px; }
+
+/* pointed at */
+.bro.accused .cface { box-shadow: 0 0 0 4px var(--ink); }
+.bro.accused::after {
+  content: ''; position: absolute; top: -18px; left: 50%; margin-left: -7px;
+  border: 7px solid transparent; border-top: 12px solid var(--ink);
+}
+.bro.caught .cface { filter: grayscale(.85); }
+.bro.safe .bro-nm { background: var(--mint); }
+
+/* ======== the counter's button ======== */
+.turn-btn {
+  width: 100%; border: var(--line); border-radius: 18px;
+  background: var(--coral); color: #fff;
+  font-family: var(--display); font-weight: 900; font-size: 26px;
+  padding: 16px 12px; box-shadow: 0 5px 0 var(--ink);
+  cursor: pointer;
+}
+.turn-btn.waiting { background: var(--cream-2); color: var(--ink); }
+.turn-btn:active { transform: translateY(3px); box-shadow: 0 2px 0 var(--ink); }
+
+/* the count, big enough to read from the sofa */
+.beat {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  margin: 2px 0 4px;
+}
+.beat b {
+  font-family: var(--display); font-weight: 900; font-size: 34px; line-height: 1;
+  min-width: 42px; text-align: center;
+}
+.beat span { font-size: 13px; opacity: .7; }
+
+/* ======== the advancer's button ======== */
+.creep {
+  width: 100%; border: var(--line); border-radius: 22px;
+  background: var(--mint);
+  font-family: var(--display); font-weight: 900; font-size: 30px;
+  padding: 22px 12px; box-shadow: 0 6px 0 var(--ink);
+  cursor: pointer;
+}
+.creep.locked { background: var(--off); color: var(--muted); box-shadow: 0 3px 0 var(--ink); }
+.creep small { display: block; font-family: var(--body); font-weight: 600; font-size: 12.5px; opacity: .7; margin-top: 3px; }
+.creep:active { transform: translateY(4px); box-shadow: 0 2px 0 var(--ink); }
+
+.steps-left { text-align: center; font-size: 13px; font-weight: 600; opacity: .75; margin: 6px 0 0; }
+
+/* ======== accusing ======== */
+.accuse-bar {
+  display: flex; align-items: center; justify-content: center; gap: 9px;
+  border: var(--line); border-radius: 16px; background: var(--yellow);
+  box-shadow: 0 4px 0 var(--ink);
+  padding: 9px 12px; margin-top: 8px;
+}
+.accuse-bar b { font-family: var(--display); font-weight: 900; font-size: 22px; font-variant-numeric: tabular-nums; }
+.accuse-bar span { font-size: 13.5px; font-weight: 600; }
+
+/* ======== the reveal ======== */
+.verdict {
+  border: var(--line); border-radius: 18px; box-shadow: 0 4px 0 var(--ink);
+  padding: 14px; text-align: center; margin-top: 8px;
+  background: var(--cream-2);
+}
+.verdict.good { background: var(--mint); }
+.verdict.bad { background: var(--coral); color: #fff; }
+.verdict h3 { margin: 0 0 4px; font-family: var(--display); font-weight: 900; font-size: 22px; }
+.verdict p { margin: 0; font-size: 13.5px; font-weight: 600; line-height: 1.45; }
+.verdict .pts { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.verdict .pt {
+  background: #fff; border: 2.5px solid var(--ink); border-radius: 99px;
+  padding: 2px 9px; font-size: 12px; font-weight: 800; color: var(--ink);
+}
+
+/* ======== the scoreboard ======== */
+.board { display: flex; flex-direction: column; gap: 7px; }
+.board-row {
+  display: flex; align-items: center; gap: 9px;
+  border: var(--line); border-radius: 14px; background: var(--cream-2);
+  box-shadow: 0 3px 0 var(--ink); padding: 7px 10px;
+}
+.board-row.me { background: var(--yellow); }
+.board-row .nm { flex: 1 1 auto; font-weight: 700; font-size: 14.5px; }
+.board-row .sc { font-family: var(--display); font-weight: 900; font-size: 20px; }
+.board-row .rk { width: 22px; font-weight: 800; opacity: .6; font-size: 13px; }
