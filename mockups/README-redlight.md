@@ -60,6 +60,18 @@ is whoever is closest to winning.
 - **The tell is pose, dust and a motion streak** — a tilt on its own was invisible on a
   phone, which was checked rather than assumed. No ring, no highlight: a labelled mover
   is not a guess. It holds for about a second and then everyone settles.
+- **The counter shuts his eyes.** Rather than draw 21 more pictures, the eye region is
+  painted over in that character's own skin and a closed lid is drawn on top. Two facts
+  about the art make it work: every one of the 21 has an ear circle whose fill *is* the
+  skin tone, and although the eye *shapes* differ wildly (circles from r=14.5 to r=19,
+  ellipses, some behind glasses) the eye *region* is the same patch on all of them. The
+  overlay is an SVG sharing the picture's own viewBox, so the lids land correctly
+  whoever is counting. Checked against all 21 side by side, not assumed. A first pass
+  put his hands over his eyes instead and the owner was right that it looked wrong.
+  - The one cost: a character wearing glasses loses the lens area. On the four that have
+    them it still reads fine, but it is worth a look if the art ever changes.
+  - `SKIN` is derived from the art, so it has to be regenerated if a character is
+    redrawn or added.
 - **The blur is only on the counter's phone.** It is what makes it fair, and it is the
   whole reason he has to guess.
 - **No cap on players** — the 10 in the spec predates the cap coming off on 2027-01-01.

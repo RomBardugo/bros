@@ -16,12 +16,59 @@
 
   var CROP_HEAD = [-80, -90, 160, 160];
   var CROP_BIG = [-92, -104, 184, 181];
-  function charImg(id, crop) {
+  function fit(crop) {
     var c = crop || CROP_HEAD, x = c[0], y = c[1], w = c[2], h = c[3];
-    var st = 'width:' + (20000 / w).toFixed(2) + '%;height:' + (19800 / h).toFixed(2) + '%;left:' +
+    return 'width:' + (20000 / w).toFixed(2) + '%;height:' + (19800 / h).toFixed(2) + '%;left:' +
       (-(x + 96) * 100 / w).toFixed(2) + '%;top:' + (-(y + 108) * 100 / h).toFixed(2) + '%';
-    return '<img class="cimg" src="/characters/' + id + '.svg" alt="" style="' + st + '">';
   }
+  var EYE_FIT = fit(CROP_BIG);
+  function charImg(id, crop) {
+    return '<img class="cimg" src="/characters/' + id + '.svg" alt="" style="' + fit(crop) + '">';
+  }
+  /* ---- eyes shut ----
+     The counter is not peeking, and that has to be visible at a glance. Rather than
+     21 more drawings, the eye region is painted over in the character's own skin and
+     a closed lid is drawn on top. The skin tone is the fill of that character's ear
+     circle, which every one of the 21 has; the eye region is the same patch on all of
+     them even though the eye shapes differ, so one pair of lids fits the set. */
+  var SKIN = {
+    'beer-guy': '#F1B58D',
+    'smoker': '#C98256',
+    'drunk': '#EDB48C',
+    'wired-one': '#F6D3BA',
+    'drama-queen': '#F8CBA8',
+    'plant-dad': '#C98A5E',
+    'always-hungry': '#F2BE98',
+    'clown': '#F3BE95',
+    'snob': '#F8D2B4',
+    'always-tired': '#DDA27A',
+    'gym-bro': '#C2825A',
+    'know-it-all': '#8A5638',
+    'influencer': '#F3C09A',
+    'crier': '#F8D3B8',
+    'uncle': '#F0BE98',
+    'conspiracy-guy': '#EBB893',
+    'tourist': '#F58A6E',
+    'dj': '#A86B45',
+    'party-animal': '#9A6240',
+    'flirt': '#F7D3B8',
+    'rebel': '#D89A6C'
+  };
+  function shutEyes(id) {
+    var s = SKIN[id] || '#F1B58D';
+    return '<svg class="cimg eyes-shut" viewBox="-96 -108 200 198" aria-hidden="true" ' +
+      'style="' + EYE_FIT + '">' +
+      // paint out whatever eyes this character has
+      '<circle cx="-16" cy="-1" r="21" fill="' + s + '"/>' +
+      '<circle cx="16" cy="-1" r="21" fill="' + s + '"/>' +
+      // and draw them shut: a lid that curves down, with a lash at the outer corner
+      '<g fill="none" stroke="#2E211E" stroke-width="5" stroke-linecap="round">' +
+        '<path d="M-30 -4 Q-16 9 -3 -4"/><path d="M3 -4 Q16 9 30 -4"/>' +
+        '<path d="M-31 2 l-6 5M31 2 l6 5" stroke-width="4"/>' +
+      '</g>' +
+    '</svg>';
+  }
+
   function face(p, size) {
     return '<span class="cface' + (p.me ? ' mine' : '') + '" style="width:' + size + 'px;height:' + size +
       'px;background:' + p.bg + '">' + charImg(p.character, CROP_HEAD) + '</span>';
@@ -98,7 +145,7 @@
         '<div class="count-fig">' +
           '<div class="count-face" style="background:' + P[counter].bg + '">' +
             charImg(P[counter].character, CROP_BIG) + '</div>' +
-          (opts.eyes === 'open' ? '' : '<span class="count-hands"><i></i><i></i></span>') +
+          (opts.eyes === 'open' ? '' : shutEyes(P[counter].character)) +
         '</div>' +
         '<span class="count-name">' + P[counter].name + '</span>' +
         '<span class="count-role">' + (opts.role || 'is counting\u2026') + '</span>' +

@@ -46,34 +46,9 @@
 }
 /* Eyes covered: the hands are drawn over the face rather than the face swapped,
    so one picture per character is still all the art there is. */
-.count-hands {
-  position: absolute; left: 50%; top: 44%;
-  transform: translate(-50%, -50%);
-  display: flex; gap: 3px;
-  z-index: 3;
-}
-/* Two palms, not two lenses. Sitting neatly on the eyes read as spectacles, so they
-   are wider than the eye line, overlap the cheeks, and carry finger creases. */
-.count-hands i {
-  position: relative;
-  display: block; width: 38px; height: 30px;
-  border: 3.5px solid var(--ink); border-radius: 16px 16px 19px 19px;
-  background: #F6C9A6;
-}
-.count-hands i::before {
-  content: ''; position: absolute; left: 6px; right: 6px; top: 7px; height: 13px;
-  border-inline-start: 2.5px solid rgba(46, 33, 30, .45);
-  border-inline-end: 2.5px solid rgba(46, 33, 30, .45);
-  box-shadow: inset 0 0 0 0 transparent;
-}
-/* the thumb, tucked under */
-.count-hands i::after {
-  content: ''; position: absolute; bottom: -5px; width: 15px; height: 10px;
-  border: 3.5px solid var(--ink); border-radius: 0 0 9px 9px; border-top: 0;
-  background: #F6C9A6;
-}
-.count-hands i:first-child::after { inset-inline-start: 5px; }
-.count-hands i:last-child::after { inset-inline-end: 5px; }
+/* The shut-eye overlay sits in the same box as the picture under it, so the lids
+   land on the eyes whatever the character. */
+.eyes-shut { z-index: 3; }
 .yard-top .count-name {
   margin-top: 7px;
   font-family: var(--display); font-weight: 800; font-size: 15px;
