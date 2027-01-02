@@ -1,14 +1,29 @@
-# Render Blueprint: one free web service running `npm start`.
+# Render Blueprint: one web service running `npm start`.
 # Rooms live in memory, so keep it to a single instance.
+#
+# The disk is what makes the numbers at /stats outlive the instance. Memory does not
+# survive a deploy, a restart or a crash, so without it /stats only shows tonight.
+# A disk also pins the service to one instance and rules out zero-downtime deploys —
+# both of which this app already required anyway.
 services:
   - type: web
     name: bros
     runtime: node
-    plan: free
+    plan: starter
     buildCommand: npm install
     startCommand: npm start
     healthCheckPath: /healthz
     autoDeploy: true
+    disk:
+      name: bros-data
+      mountPath: /var/data
+      sizeGB: 1
     envVars:
       - key: NODE_VERSION
         value: "22"
+      - key: STATS_DIR
+        value: /var/data/stats
+      # STATS_KEY is a secret, so it is set in the Render dashboard, not here.
+      # Without it /stats opens only from the machine the server runs on.
+      - key: STATS_KEY
+        sync: false

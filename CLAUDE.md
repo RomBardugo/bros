@@ -32,6 +32,7 @@ Plain Node.js (18+) with **no dependencies** and no build step. The layout is fl
 | `questions.js` | Most Likely To: 155 questions as `[English, Hebrew]` pairs in five categories (Friends, Family, Awkward, Grown-up, 18+). Server-side only, like `words.js`. Each gets a stable `id` so a room never repeats one. |
 | `bots.js` | The demo room's mock bros. One pure function, `nextBotAction`, returns the single action a bot would take next, or `WAIT`, or nothing. `rooms.js` runs it through the ordinary `act()`. Server-side only. |
 | `analytics.js` | Counts what the room does, rolled up per day in memory. Takes events from `rooms.js` through the `onEvent` hook. Holds no list of events, so memory stays flat however long the server runs. |
+| `stats-store.js` | Writes each day's numbers to a file on the Render disk and reads them back at boot, so `/stats` outlives a deploy. Off, and the app unchanged, unless `STATS_DIR` is set. |
 | `stats-page.js` | Builds the `/stats` page: plain server-rendered HTML, no scripts and no fonts, so it opens on a phone on bad wifi. |
 | `characters.js` | The 21 characters (id, name, colors). Shared by the server and the client (UMD). The art is in `characters/*.svg`. |
 | `art/` | Game card art. `welcome-crew.svg` is also the home-screen animation — see below. |
@@ -356,18 +357,46 @@ Render. With no key set, the page opens only from the machine the server runs on
 fresh deploy never serves the numbers to whoever guesses the path. A wrong key gets a
 404, not a 403. `/stats.json?key=...` returns the same numbers as JSON.
 
-### The free-plan catch
+### Where the numbers actually live
 
-**Everything above lives in memory, and a free Render instance wipes its memory every
-time it sleeps** — 15 minutes after the last visitor. So `/stats` only shows what has
-happened since the instance last woke, which in practice means tonight.
+Counting happens in memory, and **memory does not survive a deploy, a restart or a
+crash**. On the free plan it did not survive the night either: the instance slept 15
+minutes after the last visitor and woke up empty. The owner moved to the paid plan on
+2027-01-02, so it no longer sleeps, but a deploy still wipes it — and the owner deploys
+far more often than he throws a party.
 
-The mitigation is the server log, which outlives the instance: the day's totals are
-written as a `[stats] {...}` line every five minutes and again on `SIGTERM`, which is
-what Render sends before it sleeps one. Those lines are in Render's log viewer and can
-be read back. For history that survives properly, the numbers need to go somewhere
-outside the instance — `createAnalytics({ sink })` takes a `(day, row)` callback for
-exactly that, and `load(rows)` puts them back at boot.
+So the day's numbers go to a **disk**, through `stats-store.js`:
+
+- **It is off unless `STATS_DIR` is set**, and everything runs exactly as it did before
+  when it is. No disk, a full disk, an unreadable file: all of them mean "carry on
+  counting in memory". Telemetry is never worth taking the server down for, so every
+  call in there swallows its own errors.
+- **One small JSON file per day**, written at most every 10 seconds (`sink` fires on
+  every tracked event, which is far too often to touch a disk). A crash costs at most
+  that window.
+- **Written to a `.tmp` and renamed.** Renaming is atomic, so a crash mid-write can
+  never leave half a file that fails to parse at the next boot. A `.tmp` found at boot
+  is swept up.
+- **A finished day keeps only how many phones came, never which.** Today's row holds
+  the id set because it is still deduplicating; the moment the day turns, the file is
+  rewritten as a count. That keeps the promise above that only daily totals exist, and
+  it is also the difference between a few KB a year and about 44MB of raw ids.
+  `analytics.js` carries that count in `day.seeded`, and `load()` takes `visitors` as
+  either a list or a number.
+- **`load()` runs before anything can be counted.** The other way round, the first event
+  of the night creates today's row and the stored one overwrites it.
+- **`SIGTERM` flushes the store directly**, not by way of the server's `close` handler:
+  phones hold open SSE streams, so `server.close()` often does not finish inside the
+  two seconds before the process exits.
+- The window on disk is 400 days; older files are deleted as they are read past.
+
+The **server log still carries the same numbers** as a `[stats] {...}` line every five
+minutes and on `SIGTERM`. That is belt and braces, and it is what the history before
+2027-01-02 exists as — Render's log viewer is the only place those nights were recorded.
+
+`render.yaml` declares the disk (`/var/data`, 1GB) and `STATS_DIR`. A disk pins the
+service to a **single instance** and rules out zero-downtime deploys; both were already
+true of this app, because rooms live in memory.
 
 ## Run and test locally
 
@@ -383,7 +412,8 @@ swipe on the row body is still left to the page to scroll.
 
 `node test-likely.js` (35 checks), `node test-sitout.js` (22), `node test-charades.js`
 (9), `node test-analytics.js` (25), `node test-bots.js` (73), `node test-crowd.js` (32),
-`node test-scale.js` (69) and `node test-games.js` (125) check those rules
+`node test-scale.js` (69), `node test-stats-store.js` (23) and `node test-games.js` (125)
+check those rules
 against `rooms.js` with a faked clock, so a whole night runs in milliseconds. No
 dependencies, no runner. Imposter, 3 of Hearts and Guess Who have no tests of their
 own, though `test-sitout.js` touches five of the seven games.
@@ -406,6 +436,11 @@ that quietly assumed 12 were found.
 question "who is in this round": a bro walking in mid-round, a bro writing nothing, a bro
 bowing out mid-round, the host's clock, the reactions, and a second round starting clean.
 The first two of those each used to leave a live room unable to move.
+
+`test-stats-store.js` is the one to run after touching anything that persists the
+numbers. It covers a night surviving a restart without double-counting a phone, a
+finished day keeping its count and losing its ids, and the three ways a disk can be
+unusable (absent, unwritable, holding a corrupt file) — none of which may throw.
 
 `test-analytics.js` is the one to run after touching `rooms.js` lifecycle code: it
 covers the counting, that an abandoned room still reports its minutes against the right

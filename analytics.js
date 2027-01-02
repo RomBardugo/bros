@@ -26,8 +26,14 @@ function newGameRow() {
 }
 
 function newDay(day) {
-  return { day, visits: 0, ids: new Set(), rooms: 0, joins: 0, peak: 0, games: {} };
+  // `seeded` is visitors a store handed back as a bare count. A finished day keeps only
+  // how many phones came, never which, so its ids are gone by the time it is read back
+  // and there is nothing left to dedupe against. Today's day still has its set.
+  return { day, visits: 0, ids: new Set(), seeded: 0, rooms: 0, joins: 0, peak: 0, games: {} };
 }
+
+// How many phones a day saw, whether it still holds their ids or only the count.
+function visitorsOf(d) { return d.ids.size + d.seeded; }
 
 function createAnalytics(opts = {}) {
   const now = opts.now || Date.now;
@@ -63,7 +69,7 @@ function createAnalytics(opts = {}) {
     if (!log) return;
     try {
       log('[stats] ' + JSON.stringify({
-        day: d.day, visitors: d.ids.size, visits: d.visits, rooms: d.rooms,
+        day: d.day, visitors: visitorsOf(d), visits: d.visits, rooms: d.rooms,
         joins: d.joins, peakRooms: d.peak, games: d.games,
       }));
     } catch (e) { /* a log must never take the server down */ }
@@ -76,8 +82,8 @@ function createAnalytics(opts = {}) {
   }
 
   function serialiseDay(d) {
-    return { day: d.day, visits: d.visits, visitors: Array.from(d.ids), rooms: d.rooms,
-      joins: d.joins, peak: d.peak, games: d.games };
+    return { day: d.day, visits: d.visits, visitors: Array.from(d.ids), seeded: d.seeded,
+      rooms: d.rooms, joins: d.joins, peak: d.peak, games: d.games };
   }
 
   function track(event, data = {}) {
@@ -136,7 +142,10 @@ function createAnalytics(opts = {}) {
       d.joins = row.joins || 0;
       d.peak = row.peak || 0;
       d.games = row.games || {};
-      for (const id of row.visitors || []) d.ids.add(id);
+      // A store hands today's day back with its ids, and any finished day as a count.
+      if (Array.isArray(row.visitors)) for (const id of row.visitors) d.ids.add(id);
+      else d.seeded = Number(row.visitors) || 0;
+      d.seeded += Number(row.seeded) || 0;
       days.set(row.day, d);
     }
   }
@@ -153,7 +162,7 @@ function createAnalytics(opts = {}) {
     for (const k of keys) {
       const d = days.get(k);
       total.visits += d.visits;
-      total.visitors += d.ids.size;
+      total.visitors += visitorsOf(d);
       total.rooms += d.rooms;
       total.joins += d.joins;
       if (d.peak > total.peakRooms) total.peakRooms = d.peak;
@@ -161,7 +170,7 @@ function createAnalytics(opts = {}) {
         if (!games[id]) games[id] = newGameRow();
         for (const f of Object.keys(g)) games[id][f] += g[f] || 0;
       }
-      perDay.push({ day: k, visitors: d.ids.size, visits: d.visits, rooms: d.rooms, joins: d.joins });
+      perDay.push({ day: k, visitors: visitorsOf(d), visits: d.visits, rooms: d.rooms, joins: d.joins });
     }
     const table = Object.entries(games).map(([id, g]) => ({
       game: id,

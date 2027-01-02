@@ -6,6 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { createStore, GameError } = require('./rooms');
 const { createAnalytics, dayKey, DAY_MS } = require('./analytics');
+const { createStatsStore } = require('./stats-store');
 const { statsPage } = require('./stats-page');
 
 // Works both in this repo layout (server/ + public/) and in a flat deploy copy.
@@ -51,7 +52,18 @@ function createServer() {
   const streams = new Map(); // code -> Set<{ res, playerId }>
   const pending = new Set();
 
-  const analytics = createAnalytics();
+  // With a Render disk mounted and STATS_DIR pointing into it, the day's numbers
+  // outlive the instance. Without one this is null and everything below is unchanged:
+  // the numbers live in memory and in the `[stats]` log lines, as they always have.
+  const statsStore = createStatsStore({ dir: process.env.STATS_DIR || '' });
+  const analytics = createAnalytics(statsStore ? { sink: statsStore.sink } : {});
+  // Read the history back before anything can be counted, or the first event of the
+  // night would create today's row and the stored one would overwrite it.
+  if (statsStore) {
+    const rows = statsStore.read();
+    analytics.load(rows);
+    console.log('[stats] store at ' + statsStore.dir + ', ' + rows.length + ' day(s) read back');
+  }
 
   const store = createStore({
     onEvent(event, data) { analytics.track(event, data); },
@@ -303,16 +315,21 @@ function createServer() {
   sweeper.unref();
   // A free instance loses its memory every time it sleeps, so the day's numbers go to
   // the log too. The log outlives the instance, so a night is recoverable from it.
-  const flusher = setInterval(() => analytics.flush(), 5 * 60 * 1000);
+  const flusher = setInterval(() => { analytics.flush(); if (statsStore) statsStore.flush(); },
+    5 * 60 * 1000);
   flusher.unref();
-  server.on('close', () => { clearInterval(sweeper); clearInterval(flusher); analytics.flush(); });
+  server.on('close', () => {
+    clearInterval(sweeper); clearInterval(flusher);
+    analytics.flush();
+    if (statsStore) statsStore.flush();
+  });
 
-  return { server, store, analytics };
+  return { server, store, analytics, statsStore };
 }
 
 if (require.main === module) {
   const port = Number(process.env.PORT) || 3000;
-  const { server, analytics } = createServer();
+  const { server, analytics, statsStore } = createServer();
   server.listen(port, () => console.log(`Bros is live on http://localhost:${port}`));
   // Rooms live in memory, so a crash does not restart one room, it closes every room
   // in the building mid-game. The named guards above should catch everything; this is
@@ -325,6 +342,9 @@ if (require.main === module) {
   for (const sig of ['SIGTERM', 'SIGINT']) {
     process.on(sig, () => {
       analytics.flush();
+      // Directly, not by way of the 'close' handler: phones hold open SSE streams, so
+      // server.close() can easily not finish before the 2s exit below fires.
+      if (statsStore) statsStore.flush();
       server.close(() => process.exit(0));
       setTimeout(() => process.exit(0), 2000).unref();
     });
